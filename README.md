@@ -88,7 +88,7 @@ As you move away from a ceiling speaker, high-pitched sounds (which carry speech
     *   `src/App.jsx`: Main application controller and react states.
     *   `src/acoustics.js`: Pure JavaScript acoustic math engine.
     *   `src/components/`: Reusable UI panels (`Canvas.jsx`, `RoomPanel.jsx`, `LibraryPanel.jsx`).
-*   `docs/`: User manuals (`manual_JP.md`, `manual_EN.md`) and technical reference (`TechReference.md`).
+*   `docs/`: User manuals (`manual_JP.md`, `manual_EN.md`) and technical references (`TechReference_JP.md`, `TechReference_EN.md`).
 *   `.docs/`: Archive directory for accepted development milestones and task logs.
 
 ---
