@@ -1,0 +1,47 @@
+# OS files
+Thumbs.db
+db.
+Desktop.ini
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# IDEs and Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Temporary files
+*.tmp
+*.log
+
+# Documentation & Internal Tasks (Local only)
+tasks/
+.tasks/
+.docs/
+.agents/
+.gemini/
+
+
+# Security
+.env
+.env.*
+
+# Build & Wails Artifacts
+bin/
+obj/
+build/bin/
+frontend/dist/
+frontend/node_modules/
+*.exe
+*.dll
+*.pdb
+wails.exe
+test_run/
+*.test
+
+# Zip archives
+*.zip
+
