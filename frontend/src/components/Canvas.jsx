@@ -109,7 +109,11 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
                         let spls = zoneSpeakers.map(s => {
                             if (!Acoustics.hasLineOfSight(s.x, s.y, px, py, z.vertices)) return -Infinity;
                             const m = library.find(l => l.Model === s.model);
-                            return Acoustics.getContribution(s, m, px, py, z.height, z.earLevel, project.frequency);
+                            const zHeight = parseFloat(z.height);
+                            const zEar = parseFloat(z.earLevel);
+                            const safeHeight = isNaN(zHeight) ? 3.0 : zHeight;
+                            const safeEar = isNaN(zEar) ? 1.2 : zEar;
+                            return Acoustics.getContribution(s, m, px, py, safeHeight, safeEar, project.frequency);
                         });
                         const t = Acoustics.sumSPL(spls);
                         const val = disp === 'snr' ? t - project.ambientNoise : t;
@@ -175,8 +179,11 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
             const m = library.find(l => l.Model === s.model);
             if (!m) return;
             const z = project.zones.find(zone => Acoustics.isPointInPolygon(s.x, s.y, zone.vertices)) || project.zones[0];
-            
-            const h_throw = Math.max(0.01, z.height - z.earLevel);
+            const zHeight = parseFloat(z?.height);
+            const zEar = parseFloat(z?.earLevel);
+            const safeHeight = isNaN(zHeight) ? 3.0 : zHeight;
+            const safeEar = isNaN(zEar) ? 1.2 : zEar;
+            const h_throw = Math.max(0.01, safeHeight - safeEar);
             const cov = (m.Profiles && m.Profiles[project.frequency || 'broadband']) || 110;
             const isEnabled = s.enabled !== false;
             

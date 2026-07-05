@@ -34,11 +34,19 @@ export const LibraryPanel = ({ selModel, setSelModel, library, updProj, onSaveSp
             try {
                 const newLib = parseSpeakersCSV(ev.target.result);
                 if (newLib.length) {
-                    updProj({ library: newLib });
-                    if (wailsMode && onSaveSpeaker) {
-                        // In desktop app mode, also save imported speakers to separate files
-                        newLib.forEach(sp => onSaveSpeaker(sp));
-                    }
+                    const merged = [...library];
+                    newLib.forEach(item => {
+                        const idx = merged.findIndex(m => m.Model === item.Model);
+                        if (idx >= 0) {
+                            merged[idx] = item;
+                        } else {
+                            merged.push(item);
+                        }
+                        if (wailsMode && onSaveSpeaker) {
+                            onSaveSpeaker(item);
+                        }
+                    });
+                    updProj({ library: merged });
                 }
             } catch (err) { alert('CSV Import failed. Check format.'); }
         };
@@ -313,7 +321,7 @@ export const LibraryPanel = ({ selModel, setSelModel, library, updProj, onSaveSp
                 h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
                     h('div', null,
                         h('div', { style: { fontWeight: 600, fontSize: '0.85rem' } }, m.Model),
-                        h('div', { style: { fontSize: '0.7rem', color: 'var(--text-secondary)' } }, m.Profiles.broadband + '\u00B0 (Avg)')
+                        h('div', { style: { fontSize: '0.7rem', color: 'var(--text-secondary)' } }, (m.Profiles?.broadband ?? m.H_Beam ?? 90) + '\u00B0 (Avg)')
                     ),
                     m.url && h('a', { href: m.url, target: '_blank', onClick: e => e.stopPropagation(), style: { color: 'var(--accent-color)' } }, Icon('mouse'))
                 )

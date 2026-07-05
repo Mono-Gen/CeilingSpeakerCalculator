@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Acoustics } from './acoustics.js';
-import { SPEAKERS_LIB } from './assets/speakers.js';
 import { Icon } from './assets/icons.jsx';
 import RoomPanel from './components/RoomPanel.jsx';
 import LibraryPanel from './components/LibraryPanel.jsx';
@@ -174,12 +173,8 @@ export const App = () => {
     useEffect(() => {
         // Load library from Go
         Backend.GetLibrary().then(lib => {
-            let mergedLib = [...lib];
-            SPEAKERS_LIB.forEach(std => {
-                if (!mergedLib.find(m => m.Model === std.Model)) mergedLib.push(std);
-            });
-            setProject(p => ({ ...p, library: mergedLib }));
-            if (mergedLib.length > 0) setSelModel(mergedLib[0].Model);
+            setProject(p => ({ ...p, library: lib || [] }));
+            if (lib && lib.length > 0) setSelModel(lib[0].Model);
         }).catch(err => {
             console.error("Failed to load speaker library:", err);
             showToast("Failed to load speaker library: " + (err.message || err), "error");
@@ -401,12 +396,64 @@ export const App = () => {
         });
     };
 
+    const validateAndSanitizeProject = (data) => {
+        if (!data || typeof data !== 'object') {
+            throw new Error("Invalid project format: not an object");
+        }
+        if (!data.projectName) {
+            data.projectName = "Loaded Project";
+        }
+        if (!Array.isArray(data.zones)) {
+            data.zones = [];
+        } else {
+            data.zones.forEach((z, i) => {
+                if (!z.id) z.id = `z-loaded-${i}-${Date.now()}`;
+                if (!z.name) z.name = `Zone ${i + 1}`;
+                const zh = parseFloat(z.height);
+                z.height = isNaN(zh) ? 3.0 : zh;
+                const ze = parseFloat(z.earLevel);
+                z.earLevel = isNaN(ze) ? 1.2 : ze;
+                if (!Array.isArray(z.vertices)) z.vertices = [];
+            });
+        }
+        if (!Array.isArray(data.speakers)) {
+            data.speakers = [];
+        } else {
+            data.speakers.forEach((s, i) => {
+                if (!s.id) s.id = `s-loaded-${i}-${Date.now()}`;
+                s.x = parseFloat(s.x) || 0;
+                s.y = parseFloat(s.y) || 0;
+                s.enabled = s.enabled !== false;
+            });
+        }
+        if (!Array.isArray(data.probes)) {
+            data.probes = [];
+        } else {
+            data.probes.forEach((p, i) => {
+                if (!p.id) p.id = `p-loaded-${i}-${Date.now()}`;
+                p.x = parseFloat(p.x) || 0;
+                p.y = parseFloat(p.y) || 0;
+            });
+        }
+        if (!Array.isArray(data.library)) {
+            data.library = [];
+        }
+        const an = parseFloat(data.ambientNoise);
+        data.ambientNoise = isNaN(an) ? 40 : an;
+        const gs = parseFloat(data.gridSize);
+        data.gridSize = (isNaN(gs) || gs <= 0) ? 0.2 : gs;
+        data.frequency = data.frequency || 'broadband';
+        data.showHeatmap = data.showHeatmap !== false;
+        return data;
+    };
+
     // Load project via Go dialog
     const loadProject = (path = '') => {
         Backend.LoadProject(path).then(res => {
             if (!res || !res.data) return;
             try {
-                const data = JSON.parse(res.data);
+                const parsed = JSON.parse(res.data);
+                const data = validateAndSanitizeProject(parsed);
                 const userLib = data.library || [];
                 const localLib = [...project.library];
                 const addedSpecs = [];
@@ -441,17 +488,17 @@ export const App = () => {
         });
     };
 
-    // Save project directly or prompt dialog if no current path
-    const saveProjectDirect = () => {
+    // Save project helper
+    const saveProjectToFile = (path) => {
         const usedModels = Array.from(new Set(project.speakers.map(s => s.model)));
         const savedLibrary = (project.library || []).filter(m => usedModels.includes(m.Model));
         const projectToSave = { ...project, library: savedLibrary };
         const dataStr = JSON.stringify(projectToSave, null, 2);
-        Backend.SaveProject(currentPath, dataStr).then(path => {
-            if (path) {
-                setCurrentPath(path);
+        Backend.SaveProject(path, dataStr).then(savedPath => {
+            if (savedPath) {
+                setCurrentPath(savedPath);
                 refreshRecentFiles();
-                Backend.LoadProject(path).then(res => {
+                Backend.LoadProject(savedPath).then(res => {
                     if (res?.data) {
                         try {
                             const data = JSON.parse(res.data);
@@ -472,34 +519,12 @@ export const App = () => {
         });
     };
 
-    // Save As (Force Save File Dialog)
+    const saveProjectDirect = () => {
+        saveProjectToFile(currentPath);
+    };
+
     const saveProjectAs = () => {
-        const usedModels = Array.from(new Set(project.speakers.map(s => s.model)));
-        const savedLibrary = (project.library || []).filter(m => usedModels.includes(m.Model));
-        const projectToSave = { ...project, library: savedLibrary };
-        const dataStr = JSON.stringify(projectToSave, null, 2);
-        Backend.SaveProject("", dataStr).then(path => {
-            if (path) {
-                setCurrentPath(path);
-                refreshRecentFiles();
-                Backend.LoadProject(path).then(res => {
-                    if (res?.data) {
-                        try {
-                            const data = JSON.parse(res.data);
-                            if (data.blueprintUrl !== project.blueprintUrl) {
-                                updProj({ blueprintUrl: data.blueprintUrl });
-                            }
-                        } catch (e) {
-                            console.error("Failed to parse loaded project for sync:", e);
-                        }
-                    }
-                });
-                showToast("Project saved successfully!", "success");
-            }
-        }).catch(err => {
-            if (err && err.toString().includes("cancel")) return;
-            showToast('Error saving project: ' + (err.message || err), "error");
-        });
+        saveProjectToFile("");
     };
 
     const resetProject = () => {
@@ -544,12 +569,8 @@ export const App = () => {
             
             // Reload speaker library
             Backend.GetLibrary().then(lib => {
-                let mergedLib = [...lib];
-                SPEAKERS_LIB.forEach(std => {
-                    if (!mergedLib.find(m => m.Model === std.Model)) mergedLib.push(std);
-                });
-                setProject(p => ({ ...p, library: mergedLib }));
-                if (mergedLib.length > 0) setSelModel(mergedLib[0].Model);
+                setProject(p => ({ ...p, library: lib || [] }));
+                if (lib && lib.length > 0) setSelModel(lib[0].Model);
                 showToast("Speakers folder changed successfully.", "success");
             }).catch(err => {
                 console.error("Failed to reload library:", err);
@@ -580,7 +601,8 @@ export const App = () => {
                         const confirmLoad = window.confirm(`Do you want to load project "${parsed.projectName}"?`);
                         if (!confirmLoad) return;
                         
-                        const userLib = parsed.library || [];
+                        const data = validateAndSanitizeProject(parsed);
+                        const userLib = data.library || [];
                         const mergedLib = [...project.library];
                         const addedSpecs = [];
                         userLib.forEach(spk => {
@@ -596,7 +618,7 @@ export const App = () => {
                             });
                         }
 
-                        setProject({ ...parsed, library: mergedLib, _ts: Date.now() });
+                        setProject({ ...data, library: mergedLib, _ts: Date.now() });
                         // Wails browser sandbox cannot retrieve full path from dropped HTML5 File,
                         // so we treat it as unsaved (no path) for safety, prompting Save As later.
                         setCurrentPath('');

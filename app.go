@@ -75,6 +75,13 @@ func (a *App) loadConfig() AppConfig {
 
 func (a *App) saveConfig(conf AppConfig) error {
 	confPath := a.getConfigFile()
+	
+	// Ensure parent directory exists before writing file
+	dir := filepath.Dir(confPath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+
 	data, err := json.MarshalIndent(conf, "", "  ")
 	if err != nil {
 		return err
@@ -231,6 +238,7 @@ func (a *App) GetLibrary() []Speaker {
 	dir := a.getSpeakersDir()
 	files, err := os.ReadDir(dir)
 	if err != nil {
+		log.Printf("Error reading speakers directory %s: %v", dir, err)
 		return []Speaker{}
 	}
 
@@ -243,11 +251,13 @@ func (a *App) GetLibrary() []Speaker {
 		path := filepath.Join(dir, f.Name())
 		data, err := os.ReadFile(path)
 		if err != nil {
+			log.Printf("Error reading speaker file %s: %v", path, err)
 			continue
 		}
 
 		var spk Speaker
 		if err := json.Unmarshal(data, &spk); err != nil {
+			log.Printf("Error parsing speaker JSON in %s: %v", path, err)
 			continue
 		}
 		library = append(library, spk)
@@ -264,6 +274,24 @@ func (a *App) SaveSpeaker(spk Speaker) error {
 
 	filename := sanitizeFilename(spk.Model) + ".json"
 	path := filepath.Join(a.getSpeakersDir(), filename)
+
+	// Check if file already exists with a different model name to prevent accidental overwrites
+	if existingData, err := os.ReadFile(path); err == nil {
+		var existingSpk Speaker
+		if json.Unmarshal(existingData, &existingSpk) == nil {
+			if existingSpk.Model != spk.Model {
+				// Model names differ, but sanitized filenames collide. Add a numerical suffix.
+				for i := 1; i <= 100; i++ {
+					altFilename := fmt.Sprintf("%s_%d.json", sanitizeFilename(spk.Model), i)
+					altPath := filepath.Join(a.getSpeakersDir(), altFilename)
+					if _, err := os.Stat(altPath); os.IsNotExist(err) {
+						path = altPath
+						break
+					}
+				}
+			}
+		}
+	}
 
 	data, err := json.MarshalIndent(spk, "", "  ")
 	if err != nil {

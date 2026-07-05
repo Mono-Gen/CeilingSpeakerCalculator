@@ -168,12 +168,18 @@ export const RoomPanel = ({ project, updProj, updZone, addZone, deleteZone, actZ
             h('div', { className: 'input-field' }, h('label', null, 'Ceiling Height (cm)'), h('input', { 
                 type: 'number', 
                 value: (z.height === null || z.height === undefined) ? '' : Math.round(z.height * 100), 
-                onChange: e => updZone(z.id, { height: e.target.value === '' ? null : parseFloat(e.target.value) / 100 }) 
+                onChange: e => {
+                    const val = e.target.value === '' ? null : Math.max(0, parseFloat(e.target.value) / 100);
+                    updZone(z.id, { height: val });
+                }
             })),
             h('div', { className: 'input-field' }, h('label', null, 'Ear Level (cm)'), h('input', { 
                 type: 'number', 
                 value: (z.earLevel === null || z.earLevel === undefined) ? '' : Math.round(z.earLevel * 100), 
-                onChange: e => updZone(z.id, { earLevel: e.target.value === '' ? null : parseFloat(e.target.value) / 100 }) 
+                onChange: e => {
+                    const val = e.target.value === '' ? null : Math.max(0, parseFloat(e.target.value) / 100);
+                    updZone(z.id, { earLevel: val });
+                }
             })),
             project.zones.length > 1 && h('button', { className: 'btn-primary', style: { backgroundColor: 'var(--danger-color)', width: '100%', marginTop: '12px' }, onClick: () => deleteZone(z.id) }, Icon('trash'), ' Delete Zone')
         )
