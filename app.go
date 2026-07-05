@@ -281,13 +281,18 @@ func (a *App) SaveSpeaker(spk Speaker) error {
 		if json.Unmarshal(existingData, &existingSpk) == nil {
 			if existingSpk.Model != spk.Model {
 				// Model names differ, but sanitized filenames collide. Add a numerical suffix.
+				resolved := false
 				for i := 1; i <= 100; i++ {
 					altFilename := fmt.Sprintf("%s_%d.json", sanitizeFilename(spk.Model), i)
 					altPath := filepath.Join(a.getSpeakersDir(), altFilename)
 					if _, err := os.Stat(altPath); os.IsNotExist(err) {
 						path = altPath
+						resolved = true
 						break
 					}
+				}
+				if !resolved {
+					return errors.New("cannot save speaker: filename collision could not be resolved safely")
 				}
 			}
 		}

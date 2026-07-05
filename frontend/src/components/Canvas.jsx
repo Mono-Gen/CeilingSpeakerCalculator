@@ -99,7 +99,7 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
                 const hMin = disp === 'snr' ? (project.snrRange?.min ?? 5)  : (project.heatmapRange?.min ?? 60);
                 const hMax = disp === 'snr' ? (project.snrRange?.max ?? 40) : (project.heatmapRange?.max ?? 100);
                 const zoneSpeakers = project.speakers.filter(s => 
-                    s.enabled && Acoustics.isPointInPolygon(s.x, s.y, z.vertices)
+                    s.enabled !== false && Acoustics.isPointInPolygon(s.x, s.y, z.vertices)
                 );
                 for (let x = bb.minX; x <= bb.maxX; x += project.gridSize) {
                     for (let y = bb.minY; y <= bb.maxY; y += project.gridSize) {

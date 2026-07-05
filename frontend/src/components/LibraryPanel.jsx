@@ -56,7 +56,18 @@ export const LibraryPanel = ({ selModel, setSelModel, library, updProj, onSaveSp
     const saveEdit = (item) => {
         const idx = library.findIndex(m => m.Model === editItem?.Model);
         let newLib = [...library];
-        if (idx >= 0) newLib[idx] = item; else newLib.push(item);
+        
+        // Handle speaker model renaming (only if editing an existing speaker)
+        if (idx >= 0 && editItem.Model !== item.Model) {
+            newLib.splice(idx, 1);
+            newLib.push(item);
+            if (wailsMode && onDeleteSpeaker) {
+                onDeleteSpeaker(editItem.Model);
+            }
+        } else {
+            if (idx >= 0) newLib[idx] = item; else newLib.push(item);
+        }
+        
         updProj({ library: newLib });
         setEditItem(null);
 
