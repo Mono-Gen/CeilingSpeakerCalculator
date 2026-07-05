@@ -44,6 +44,7 @@ Arrange equipment on the canvas and define the boundaries of your simulation.
 *   **Move**: Click on a placed speaker to select it (a yellow box will appear) and drag it to the desired position.
 *   **Adjust**: Select a speaker to edit its "Mounting Height", "Tap Wattage", or "ON/OFF" status individually in the right-side panel.
 *   **Delete**: Select a speaker and press the **[Delete]** or **[Backspace]** key on your keyboard, or click the **[Delete Speaker]** button in the right panel.
+*   **Edit and Rename Library Entry**: Click the pencil or gear [Settings] icon next to the speaker in the library on the left panel to modify its specs. If you rename the "Model" and save, the old speaker file will be automatically cleaned up and deleted from the directory.
 *   **Yellow Guide Lines on the Canvas**:
     *   **Yellow Solid Circle (Ceiling Speakers)**: Represents the **coverage area** of the speaker. It marks the boundary where the Sound Pressure Level (SPL) drops by **-6dB** relative to directly beneath the speaker. For ideal coverage, arrange them so that these circles overlap.
     *   **Yellow Dashed Line and Handle (Box Speakers)**: The dashed line represents the speaker's **pointing direction (center axis)**, and the yellow handle at the end represents the **aiming target**. Drag the target to adjust the speaker's orientation and downward tilt angle.
@@ -129,5 +130,5 @@ Use the "Heatmap Range" input fields on the right panel to customize the color m
 
 ## 7. Saving and Printing Reports
 *   **Save**: Saves your design (room layouts, speaker configurations, and blueprint data) as a **.json file** to your computer.
-*   **Load**: Open a saved .json file to resume your project.
+*   **Load**: Open a saved .json file to resume your project (automatically sanitizes and fills in default values if the file is corrupted or missing essential fields).
 *   **Report**: Click **[Report]** in the upper right. It switches to a clean print view listing all equipment details and the heatmap. You can print it to paper or save it as a PDF.
