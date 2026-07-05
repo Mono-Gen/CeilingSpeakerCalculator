@@ -19,10 +19,6 @@ Desktop.ini
 
 # Documentation & Internal Tasks (Local only)
 tasks/
-.tasks/
-.docs/
-.agents/
-.gemini/
 
 
 # Security
