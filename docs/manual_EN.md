@@ -44,6 +44,9 @@ Arrange equipment on the canvas and define the boundaries of your simulation.
 *   **Move**: Click on a placed speaker to select it (a yellow box will appear) and drag it to the desired position.
 *   **Adjust**: Select a speaker to edit its "Mounting Height", "Tap Wattage", or "ON/OFF" status individually in the right-side panel.
 *   **Delete**: Select a speaker and press the **[Delete]** or **[Backspace]** key on your keyboard, or click the **[Delete Speaker]** button in the right panel.
+*   **Yellow Guide Lines on the Canvas**:
+    *   **Yellow Solid Circle (Ceiling Speakers)**: Represents the **coverage area** of the speaker. It marks the boundary where the Sound Pressure Level (SPL) drops by **-6dB** relative to directly beneath the speaker. For ideal coverage, arrange them so that these circles overlap.
+    *   **Yellow Dashed Line and Handle (Box Speakers)**: The dashed line represents the speaker's **pointing direction (center axis)**, and the yellow handle at the end represents the **aiming target**. Drag the target to adjust the speaker's orientation and downward tilt angle.
 
 ### 3-2. Managing Zones (Rooms/Areas)
 Define the room boundaries for the acoustic simulation.
