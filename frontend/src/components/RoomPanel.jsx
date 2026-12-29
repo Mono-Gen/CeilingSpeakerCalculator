@@ -178,8 +178,8 @@ export const RoomPanel = ({ project, updProj, updZone, addZone, deleteZone, actZ
         !s && z && h('div', { className: 'settings-group' },
             h('h3', null, 'Zone Properties'),
             h('div', { className: 'input-field' }, h('label', null, 'Zone Name'), h('input', { type: 'text', value: z.name, onChange: e => updZone(z.id, { name: e.target.value }) })),
-            h('div', { className: 'input-field' }, h('label', null, 'Bounding Box Width (cm)'), h('div', { style: { padding: '8px 12px', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: '6px', opacity: 0.8 } }, Math.round((bb.maxX - bb.minX) * 100) + ' cm')),
-            h('div', { className: 'input-field' }, h('label', null, 'Bounding Box Depth (cm)'), h('div', { style: { padding: '8px 12px', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: '6px', opacity: 0.8 } }, Math.round((bb.maxY - bb.minY) * 100) + ' cm')),
+            h('div', { className: 'input-field' }, h('label', null, 'Bounding Box Width (cm)'), h('div', { style: { padding: '8px 12px', backgroundColor: 'var(--surface-subtle)', borderRadius: '6px', opacity: 0.8 } }, Math.round((bb.maxX - bb.minX) * 100) + ' cm')),
+            h('div', { className: 'input-field' }, h('label', null, 'Bounding Box Depth (cm)'), h('div', { style: { padding: '8px 12px', backgroundColor: 'var(--surface-subtle)', borderRadius: '6px', opacity: 0.8 } }, Math.round((bb.maxY - bb.minY) * 100) + ' cm')),
             h('div', { className: 'input-field' }, h('label', null, 'Ceiling Height (cm)'), h('input', { 
                 type: 'number', 
                 value: (z.height === null || z.height === undefined) ? '' : Math.round(z.height * 100), 

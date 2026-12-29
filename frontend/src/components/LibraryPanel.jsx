@@ -81,10 +81,10 @@ export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, o
                         const profiles = type === 'subwoofer' ? { broadband: 180, f1k: 180, f2k: 180, f4k: 180 } : editItem.Profiles;
                         setEditItem({ ...editItem, Type: type, Profiles: profiles });
                     },
-                    style: { width: '100%', padding: '8px', borderRadius: '6px', backgroundColor: '#1e293b', color: '#fff', border: '1px solid rgba(255,255,255,0.1)' }
+                    style: { width: '100%', padding: '8px', borderRadius: '6px', backgroundColor: 'var(--select-bg)', color: 'var(--select-text)', border: '1px solid var(--border-subtle)' }
                 }, 
-                    h('option', { value: 'full-range', style: { color: '#fff', background: '#1e293b' } }, 'Full-Range Speaker'),
-                    h('option', { value: 'subwoofer', style: { color: '#fff', background: '#1e293b' } }, 'Subwoofer')
+                    h('option', { value: 'full-range', style: { color: 'var(--select-text)', background: 'var(--select-bg)' } }, 'Full-Range Speaker'),
+                    h('option', { value: 'subwoofer', style: { color: 'var(--select-text)', background: 'var(--select-bg)' } }, 'Subwoofer')
                 )
             ),
             h('div', { className: 'input-field' }, 
@@ -95,10 +95,10 @@ export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, o
                         const ff = e.target.value;
                         setEditItem({ ...editItem, FormFactor: ff });
                     },
-                    style: { width: '100%', padding: '8px', borderRadius: '6px', backgroundColor: '#1e293b', color: '#fff', border: '1px solid rgba(255,255,255,0.1)' }
+                    style: { width: '100%', padding: '8px', borderRadius: '6px', backgroundColor: 'var(--select-bg)', color: 'var(--select-text)', border: '1px solid var(--border-subtle)' }
                 }, 
-                    h('option', { value: 'ceiling', style: { color: '#fff', background: '#1e293b' } }, 'Ceiling Speaker'),
-                    h('option', { value: 'box', style: { color: '#fff', background: '#1e293b' } }, 'Surface/Box Speaker')
+                    h('option', { value: 'ceiling', style: { color: 'var(--select-text)', background: 'var(--select-bg)' } }, 'Ceiling Speaker'),
+                    h('option', { value: 'box', style: { color: 'var(--select-text)', background: 'var(--select-bg)' } }, 'Surface/Box Speaker')
                 )
             ),
             h('div', { className: 'input-field' }, h('label', null, h('span', { style: { color: 'var(--danger-color)' } }, '* '), 'Sensitivity (1W/1m)'), h('input', { 
@@ -122,7 +122,7 @@ export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, o
             h('div', { className: 'input-field', style: { fontSize: '0.65rem', opacity: 0.6, marginTop: '-8px' } }, 'Note: Either Taps or Program Power is required.'),
             h('div', { className: 'input-field' }, h('label', null, 'Product URL'), h('input', { type: 'text', value: editItem.url || '', onChange: e => setEditItem({ ...editItem, url: e.target.value }) })),
             
-            editItem.Type === 'subwoofer' ? h('div', { style: { padding: '10px', backgroundColor: 'rgba(56,189,248,0.1)', borderRadius: '6px', marginTop: '15px', fontSize: '0.75rem', color: '#38bdf8' } }, Icon('activity'), ' Subwoofer: Coverage is fixed to 180\u00B0.') : 
+            editItem.Type === 'subwoofer' ? h('div', { style: { padding: '10px', backgroundColor: 'var(--accent-soft)', borderRadius: '6px', marginTop: '15px', fontSize: '0.75rem', color: 'var(--accent-color)' } }, Icon('activity'), ' Subwoofer: Coverage is fixed to 180\u00B0.') : 
             h('div', null,
                 h('h4', { style: { marginTop: '15px', marginBottom: '8px', fontSize: '0.8rem' } }, 'Coverage Angles (\u00B0)'),
                 h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', alignItems: 'flex-start' } },
@@ -277,7 +277,7 @@ export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, o
     return h('div', { className: 'settings-group' },
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' } },
             h('h3', { style: { margin: 0 } }, 'Speaker Library'),
-            h('button', { className: 'btn-secondary', style: { fontSize: '0.7rem', padding: '6px 12px', backgroundColor: isEditing ? 'var(--accent-color)' : 'rgba(255,255,255,0.05)', color: isEditing ? '#fff' : 'inherit' }, onClick: () => setIsEditing(!isEditing) }, Icon(isEditing ? 'x' : 'settings'), isEditing ? ' Done' : ' Manage')
+            h('button', { className: 'btn-secondary', style: { fontSize: '0.7rem', padding: '6px 12px', backgroundColor: isEditing ? 'var(--accent-color)' : 'var(--surface-subtle)', color: isEditing ? 'var(--text-on-accent)' : 'inherit' }, onClick: () => setIsEditing(!isEditing) }, Icon(isEditing ? 'x' : 'settings'), isEditing ? ' Done' : ' Manage')
         ),
         isEditing ? h('div', null,
             h('div', { style: { display: 'flex', gap: '8px', marginBottom: '10px' } },
@@ -293,7 +293,7 @@ export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, o
                 h('div', { style: { flex: 1, fontSize: '0.85rem', fontWeight: 600 } }, m.Model, h('span', { style: { fontSize: '0.65rem', marginLeft: '6px', opacity: 0.6 } }, m.Type === 'subwoofer' ? '[SUB]' : m.FormFactor === 'box' ? '[BOX]' : '')),
                 h('div', { style: { display: 'flex', gap: '6px' } },
                     h('button', { className: 'btn-secondary', style: { padding: '8px' }, onClick: () => openEditor(m, m.Model) }, Icon('settings')),
-                    h('button', { className: 'btn-secondary', style: { padding: '8px', color: 'var(--danger-color)', borderColor: 'rgba(244,63,94,0.3)' }, onClick: () => handleDelete(m.Model) }, Icon('trash'))
+                    h('button', { className: 'btn-secondary', style: { padding: '8px', color: 'var(--danger-color)', borderColor: 'var(--danger-border)' }, onClick: () => handleDelete(m.Model) }, Icon('trash'))
                 )
             ))
         ) : h('div', null,

@@ -16,6 +16,7 @@
     --surface-card: rgba(255, 255, 255, 0.03);
     --surface-item: rgba(255, 255, 255, 0.02);
     --surface-code: rgba(255, 255, 255, 0.08);
+    --surface-subtle: rgba(255, 255, 255, 0.05);
     --divider-subtle: rgba(255, 255, 255, 0.05);
     --border-subtle: rgba(255, 255, 255, 0.1);
     --accent-soft: rgba(56, 189, 248, 0.1);
@@ -28,12 +29,26 @@
     --btn-accent-bg: #6366f1;
     --btn-danger-bg: #ef4444;
     --btn-hover-bg: rgba(148, 163, 184, 0.12);
+    --danger-border: rgba(244, 63, 94, 0.3);
+
+    /* 入力欄 */
+    --select-bg: #1e293b;
+    --select-text: #fff;
 
     /* 状態の表示 */
     --unsaved-text: #f59e0b;
     --unsaved-bg: rgba(245, 158, 11, 0.18);
     --unsaved-border: rgba(245, 158, 11, 0.5);
     --note-text: #facc15;
+    --probe-spl: #38bdf8;
+    --probe-snr: #facc15;
+    --probe-close: #fff;
+    --fidelity-none: #94a3b8;
+    --fidelity-full: #10b981;
+    --fidelity-good: #34d399;
+    --fidelity-muffled: #facc15;
+    --fidelity-poor: #fb923c;
+    --fidelity-very-poor: #f43f5e;
 
     /* 通知 */
     --toast-text: #ffffff;
@@ -66,6 +81,7 @@
     --print-text: #000;
     --print-rule: #000;
     --print-report-head: #f8fafc;
+    --print-table-head: #f5f5f5;
     --print-canvas-border: #eee;
     --print-legend-bg: rgba(255, 255, 255, 0.9);
     --print-legend-border: #ddd;

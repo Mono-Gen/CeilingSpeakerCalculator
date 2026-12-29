@@ -369,7 +369,7 @@ export const App = () => {
         );
         const placedModels = Array.from(new Set(zoneSpeakers.map(s => s.model)));
         const modelSpecs = placedModels.map(name => project.library.find(l => l.Model === name)).filter(Boolean);
-        if (modelSpecs.length === 0) return { spl: 'N/A', snr: 'N/A', fidelity: 'N/A', fidColor: '#94a3b8', rollOff: '0.0', effResponseMax: 0, effRangeMax: 0, sysResMin: 0, sysRanMin: 0 };
+        if (modelSpecs.length === 0) return { spl: 'N/A', snr: 'N/A', fidelity: 'N/A', fidColor: 'var(--fidelity-none)', rollOff: '0.0', effResponseMax: 0, effRangeMax: 0, sysResMin: 0, sysRanMin: 0 };
 
         const spls = zoneSpeakers.map(s => {
             if (!Acoustics.hasLineOfSight(s.x, s.y, p.x, p.y, zone.vertices)) return -Infinity;
@@ -382,7 +382,7 @@ export const App = () => {
             return m && m.Type !== 'subwoofer';
         });
 
-        let fidelity = 'N/A (Sub Only)'; let fidColor = '#94a3b8';
+        let fidelity = 'N/A (Sub Only)'; let fidColor = 'var(--fidelity-none)';
         let rollOff = 0;
         let total1k = 0, total4k = 0;
 
@@ -404,11 +404,11 @@ export const App = () => {
             total4k = Acoustics.sumSPL(spls4k);
             rollOff = Math.max(total1k - total2k, total1k - total4k);
 
-            fidelity = 'Full'; fidColor = '#10b981';
-            if (rollOff > 3)  { fidelity = 'Good';      fidColor = '#34d399'; }
-            if (rollOff > 6)  { fidelity = 'Muffled';   fidColor = '#facc15'; }
-            if (rollOff > 10) { fidelity = 'Poor';       fidColor = '#fb923c'; }
-            if (rollOff > 15) { fidelity = 'Very Poor';  fidColor = '#f43f5e'; }
+            fidelity = 'Full'; fidColor = 'var(--fidelity-full)';
+            if (rollOff > 3)  { fidelity = 'Good';      fidColor = 'var(--fidelity-good)'; }
+            if (rollOff > 6)  { fidelity = 'Muffled';   fidColor = 'var(--fidelity-muffled)'; }
+            if (rollOff > 10) { fidelity = 'Poor';       fidColor = 'var(--fidelity-poor)'; }
+            if (rollOff > 15) { fidelity = 'Very Poor';  fidColor = 'var(--fidelity-very-poor)'; }
         }
 
         const catalogResMax = Math.max(...modelSpecs.map(m => m.FreqResponse?.max || 16000));
@@ -742,7 +742,7 @@ export const App = () => {
     },
         // Print layout
         h('div', { className: 'print-only' },
-            h('h1', { style: { textAlign: 'center', marginBottom: '30px', borderBottom: '2px solid #000', paddingBottom: '10px' } }, project.projectName || 'Design Report'),
+            h('h1', { style: { textAlign: 'center', marginBottom: '30px', borderBottom: '2px solid var(--print-rule)', paddingBottom: '10px' } }, project.projectName || 'Design Report'),
             h('div', { style: { display: 'flex', justifyContent: 'flex-start', marginBottom: '30px' } },
                 h('div', null, h('b', null, 'Date: '), new Date().toLocaleDateString()),
                 currentPath && h('div', { style: { marginLeft: '30px' } }, h('b', null, 'File: '), currentPath.split(/[\\/]/).pop())
@@ -750,7 +750,7 @@ export const App = () => {
             h('h2', { style: { fontSize: '1.2rem', marginBottom: '10px' } }, 'Equipment Summary'),
             h('table', { style: { width: '100%', borderCollapse: 'collapse', marginBottom: '30px' } },
                 h('thead', null, h('tr', null, 
-                    ['Model', 'Qty', 'Sensitivity', 'Setting (W)'].map(t => h('th', { style: { border: '1px solid #000', padding: '8px', textAlign: 'left', backgroundColor: '#f5f5f5' } }, t))
+                    ['Model', 'Qty', 'Sensitivity', 'Setting (W)'].map(t => h('th', { style: { border: '1px solid var(--print-rule)', padding: '8px', textAlign: 'left', backgroundColor: 'var(--print-table-head)' } }, t))
                 )),
                 h('tbody', null, Object.values(project.speakers.reduce((acc, s) => {
                     const m = project.library.find(l => l.Model === s.model);
@@ -768,10 +768,10 @@ export const App = () => {
                     }
                     acc[key].qty++; return acc;
                 }, {})).map(item => h('tr', { key: `${item.model}-${item.tap}` },
-                    h('td', { style: { border: '1px solid #000', padding: '8px' } }, item.model),
-                    h('td', { style: { border: '1px solid #000', padding: '8px' } }, item.qty),
-                    h('td', { style: { border: '1px solid #000', padding: '8px' } }, item.sens, ' dB'),
-                    h('td', { style: { border: '1px solid #000', padding: '8px' } }, item.tap)
+                    h('td', { style: { border: '1px solid var(--print-rule)', padding: '8px' } }, item.model),
+                    h('td', { style: { border: '1px solid var(--print-rule)', padding: '8px' } }, item.qty),
+                    h('td', { style: { border: '1px solid var(--print-rule)', padding: '8px' } }, item.sens, ' dB'),
+                    h('td', { style: { border: '1px solid var(--print-rule)', padding: '8px' } }, item.tap)
                 )))
             ),
             h('div', { style: { marginTop: '30px', marginBottom: '10px' } }, h('b', null, 'Acoustic Heatmap'))
@@ -832,12 +832,12 @@ export const App = () => {
                 h('div', { className: 'probe-info' + (showProbePopup ? '' : ' hidden') },
                     h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' } },
                         h('b', { style: { fontSize: '0.9rem', color: 'var(--accent-color)' } }, 'Listener Point'),
-                        h('button', { style: { background: 'none', border: 'none', color: '#fff', opacity: 0.5, cursor: 'pointer', fontSize: '1.2rem' }, onClick: () => setShowProbePopup(false) }, '×')
+                        h('button', { style: { background: 'none', border: 'none', color: 'var(--probe-close)', opacity: 0.5, cursor: 'pointer', fontSize: '1.2rem' }, onClick: () => setShowProbePopup(false) }, '×')
                     ),
                     h('div', { style: { display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 12px' } },
-                        h('span', { style: { opacity: 0.7 } }, 'SPL:'), h('span', { style: { color: '#38bdf8', fontWeight: 'bold' } }, probeValue.spl, ' dB'),
-                        h('span', { style: { opacity: 0.7 } }, 'SNR:'), h('span', { style: { color: '#facc15', fontWeight: 'bold' } }, probeValue.snr, ' dB'),
-                        h('span', { style: { opacity: 0.7, gridColumn: '1 / -1', height: '1px', background: 'rgba(255,255,255,0.1)', margin: '4px 0' } }),
+                        h('span', { style: { opacity: 0.7 } }, 'SPL:'), h('span', { style: { color: 'var(--probe-spl)', fontWeight: 'bold' } }, probeValue.spl, ' dB'),
+                        h('span', { style: { opacity: 0.7 } }, 'SNR:'), h('span', { style: { color: 'var(--probe-snr)', fontWeight: 'bold' } }, probeValue.snr, ' dB'),
+                        h('span', { style: { opacity: 0.7, gridColumn: '1 / -1', height: '1px', background: 'var(--border-subtle)', margin: '4px 0' } }),
                         h('span', { style: { opacity: 0.7 } }, 'Fidelity:'), h('span', { style: { color: probeValue.fidColor, fontWeight: 'bold' } }, probeValue.fidelity),
                         h('span', { style: { opacity: 0.7 } }, 'Response:'), h('span', { style: { fontWeight: 'bold' } }, `${probeValue.sysResMin} - ${probeValue.effResponseMax >= 1000 ? (probeValue.effResponseMax/1000).toFixed(1) + 'k' : probeValue.effResponseMax}Hz`),
                         h('span', { style: { opacity: 0.7 } }, 'Range:'), h('span', { style: { opacity: 0.8, fontSize: '0.8rem' } }, `${probeValue.sysRanMin} - ${probeValue.effRangeMax >= 1000 ? (probeValue.effRangeMax/1000).toFixed(1) + 'k' : probeValue.effRangeMax}Hz`)
