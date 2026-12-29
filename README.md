@@ -19,7 +19,7 @@ A lightweight, high-fidelity desktop-based acoustic simulation tool built using 
 
 ### 💻 Desktop-Only Features
 
-*   **Individual Speaker Library**: Saves each registered speaker specs as a separate JSON file under the `Speakers` directory next to the executable (portable). If that folder is not writable (e.g. installed under Program Files), it falls back to the per-user config directory and migrates existing data once. Auto-scanned on startup.
+*   **Individual Speaker Library**: Saves each registered speaker specs as a separate JSON file under the `Speakers` directory next to the executable (portable). If the folder of the executable is not writable (e.g. installed under Program Files), it falls back to the per-user config directory and migrates existing data once. Auto-scanned on startup.
 *   **Direct & Quick Save**: Instantly save your progress back to the opened file using `Ctrl+S` without standard browser download prompts.
 *   **Relative Path Image Referencing**: Blueprint images are automatically copied into the project directory and mapped relatively, preventing project file bloat (No massive Base64 embeddings inside saved JSON). Replacing a blueprint keeps the earlier copy and adds a numbered one (e.g. `project_blueprint_2.png`), so Undo can bring it back. Saving to another folder copies the blueprint there as well.
 *   **Self-Contained Projects**: A project keeps the specs of the speakers it uses. Opening it gives the same results even if your library has different specs under the same name, and your library is not changed.
@@ -33,8 +33,8 @@ A lightweight, high-fidelity desktop-based acoustic simulation tool built using 
 
 ### Prerequisites
 To build and compile the desktop application, install:
-*   **Go** 1.20 or higher
-*   **Node.js** 16 or higher
+*   **Go** 1.26 or higher (by default, Go downloads the version named in `go.mod` when yours is older)
+*   **Node.js** 20.1 or higher in the 20 series, or 22 or higher
 *   **Wails CLI** (`go install github.com/wailsapp/wails/v2/cmd/wails@latest`)
 *   OS C++ build tools (Visual Studio C++ Build Tools on Windows, Xcode Command Line Tools on macOS)
 
@@ -58,9 +58,10 @@ node --test src/acoustics.test.js src/utils/projectSanitizer.test.js src/utils/p
 ```
 
 ### Compile Production Binary
-Build the optimized standalone executable (generates `build/bin/go-app.exe` on Windows):
+Build the optimized standalone executable (generates `build/bin/go-app.exe` on Windows; `-trimpath` keeps the folder names of your PC out of the binary). Run `npm ci` first when you update an existing checkout, because Wails may otherwise keep the old build tools:
 ```bash
-wails build
+cd frontend && npm ci && cd ..
+wails build -trimpath
 ```
 
 ---
