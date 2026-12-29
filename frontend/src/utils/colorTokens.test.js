@@ -15,16 +15,37 @@ const sources = fs.readdirSync(SRC, { recursive: true }).map(f => f.replaceAll('
 // 行番号を保ったまま、コメントを空白にする(URL の // は残す)
 const stripComments = (text) => text
     .replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '))
-    .replace(/(^|\s)\/\/.*$/gm, '$1');
+    .replace(/(^|[^:'"])\/\/.*$/gm, '$1');
 
-const NAMED = 'white|black|red|green|blue|yellow|orange|purple|pink|brown|gray|grey|silver|gold|navy|teal|lime|aqua|cyan|magenta|maroon|olive|crimson|tomato|coral|salmon|indigo|violet|slategray|whitesmoke|gainsboro';
-const PATTERNS = [
-    /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b/gi,
-    /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/gi,
-    // 色の名前は、値として書かれたものだけを数える(white-space などの名前や、文章は対象外)
-    new RegExp(`(?:color|background|border|outline|shadow|fill|stroke)[\\w-]*['"]?\\s*[:=][^;,\\n]*?(?<![\\w-])(?:${NAMED})(?![\\w-])`, 'gi')
+// CSS の色の名前(CSS Color 4 の一覧)
+const NAMED = `
+    aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood
+    cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray
+    darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen
+    darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue
+    firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew
+    hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan
+    lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray
+    lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid
+    mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream
+    mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen
+    paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown
+    royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow
+    springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen
+`.trim().split(/\s+/).join('|');
+const NOTATION = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/gi;
+// CSS は宣言の値(カンマや改行を含む)から、色の名前を単語として探す。変数名(--x-white)の一部は数えない
+const cssColors = (text) => [...text.matchAll(/[\w-]+\s*:([^;{}]*)/g)].flatMap(d =>
+    [...d[1].matchAll(new RegExp(`(?<![\\w-])(?:${NAMED})(?![\\w-])`, 'gi'))].map(m => ({ index: d.index + d[0].length - d[1].length + m.index, text: m[0] })));
+// JS は、色の名前だけの文字列('red')と、色に関わる属性の文字列の中の名前('1px solid black')を探す
+const jsColors = (text) => [
+    new RegExp(`(['"\`])(?:${NAMED})\\1`, 'gi'),
+    new RegExp(`(?:color|background|border|outline|shadow|fill|stroke|filter)[\\w-]*['"]?\\s*[:=]\\s*['"\`][^'"\`\\n]*(?<![\\w-])(?:${NAMED})(?![\\w-])`, 'gi')
+].flatMap(p => [...text.matchAll(p)].map(m => ({ index: m.index, text: m[0] })));
+const colorLiterals = (text, isCss) => [
+    ...[...text.matchAll(NOTATION)].map(m => ({ index: m.index, text: m[0] })),
+    ...(isCss ? cssColors(text) : jsColors(text))
 ];
-const colorLiterals = (text) => PATTERNS.flatMap(p => [...text.matchAll(p)].map(m => m[0]));
 
 const css = stripComments(read('style.css'));
 const rootBlock = css.match(/:root\s*\{([\s\S]*?)\}/);
@@ -32,12 +53,16 @@ const definitions = [...rootBlock[1].matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map
 const defined = new Map(definitions);
 
 test('検査そのもの: 直書きの色を見つけ、色でないものは数えない', () => {
-    for (const bad of ["color: '#fff'", 'color: #38bdf8;', "ctx.fillStyle = 'rgba(0,0,0,0.5)'", 'color: white;', "ctx.strokeStyle = 'red'", "border: '1px solid black'", 'background: hsl(1 2% 3%)']) {
-        assert.ok(colorLiterals(bad).length > 0, bad);
-    }
-    for (const good of ['color: var(--text-on-accent);', 'white-space: nowrap;', "background: 'none'", 'color: inherit;', "'#root'", 'border: 1px solid var(--print-rule)']) {
-        assert.deepEqual(colorLiterals(good), [], good);
-    }
+    const cssBad = ['a { color: #38bdf8; }', 'a { color: white; }', 'a { background: hsl(1 2% 3%) }', 'a { background: linear-gradient(to right, var(--a), black); }',
+        'a { box-shadow: 0 0 1px var(--a),\n 0 0 2px black; }', 'a { color: var(--x, white); }', 'a { filter: drop-shadow(0 0 2px darkred); }', 'a { color: color(display-p3 1 0 0); }'];
+    const jsBad = ["color: '#fff'", "ctx.fillStyle = 'rgba(0,0,0,0.5)'", "ctx.strokeStyle = 'red'", "border: '1px solid black'", "g.addColorStop(0, 'red')",
+        "const c = sel ? 'white' : other", "ctx.fillStyle = sel\n ? 'rebeccapurple'\n : x", 'fill: "lightgray"'];
+    const cssGood = ['a { color: var(--text-on-accent); }', 'a { white-space: nowrap; }', 'a { color: inherit; background: none; }', 'a { color: var(--x-white); }'];
+    const jsGood = ["background: 'none'", "'#root'", "border: '1px solid var(--print-rule)'", 'const x = 1;// #fff', "'https://example.com/'", "'a black box'", "Icon('plus')"];
+    cssBad.forEach(t => assert.ok(colorLiterals(stripComments(t), true).length > 0, t));
+    jsBad.forEach(t => assert.ok(colorLiterals(stripComments(t), false).length > 0, t));
+    cssGood.forEach(t => assert.deepEqual(colorLiterals(stripComments(t), true), [], t));
+    jsGood.forEach(t => assert.deepEqual(colorLiterals(stripComments(t), false), [], t));
 });
 
 test('色の直書きが :root と palette.js 以外に無い', () => {
@@ -46,7 +71,7 @@ test('色の直書きが :root と palette.js 以外に無い', () => {
     for (const file of sources) {
         let text = stripComments(read(file));
         if (file === 'style.css') text = text.replace(rootBlock[0], m => m.replace(/[^\n]/g, ' '));
-        text.split('\n').forEach((line, i) => colorLiterals(line).forEach(c => found.push(`${file}:${i + 1} ${c}`)));
+        for (const c of colorLiterals(text, file.endsWith('.css'))) found.push(`${file}:${text.slice(0, c.index).split('\n').length} ${c.text}`);
     }
     assert.deepEqual(found, []);
 });

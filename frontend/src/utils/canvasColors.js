@@ -20,6 +20,7 @@ export const CANVAS_VARS = {
     disabled: '--canvas-disabled',
     disabledCross: '--canvas-disabled-cross',
     label: '--canvas-label',
+    labelDisabled: '--canvas-label-disabled',
     tilt: '--canvas-tilt',
     probe: '--canvas-probe',
     calibrate: '--canvas-calibrate'

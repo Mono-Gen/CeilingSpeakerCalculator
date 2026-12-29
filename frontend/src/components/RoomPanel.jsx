@@ -168,7 +168,7 @@ export const RoomPanel = ({ project, updProj, updZone, addZone, deleteZone, actZ
                         onClick: () => updProj({ speakers: project.speakers.map(x => x.id === s.id ? { ...x, enabled: s.enabled === false } : x) }) 
                     }, s.enabled !== false ? 'ON' : 'OFF')
                 ),
-                h('button', { className: 'btn-primary', style: { backgroundColor: 'var(--danger-color)', width: '100%', marginTop: '12px' }, onClick: () => { updProj({ speakers: project.speakers.filter(x => x.id !== s.id) }); setSelSpk(null); } }, Icon('trash'), ' Delete Speaker')
+                h('button', { className: 'btn-primary', style: { backgroundColor: 'var(--btn-delete-bg)', color: 'var(--btn-danger-text)', width: '100%', marginTop: '12px' }, onClick: () => { updProj({ speakers: project.speakers.filter(x => x.id !== s.id) }); setSelSpk(null); } }, Icon('trash'), ' Delete Speaker')
             );
         })(),
         !s && h('div', { className: 'settings-group' },
@@ -196,7 +196,7 @@ export const RoomPanel = ({ project, updProj, updZone, addZone, deleteZone, actZ
                     updZone(z.id, { earLevel: val });
                 }
             })),
-            project.zones.length > 1 && h('button', { className: 'btn-primary', style: { backgroundColor: 'var(--danger-color)', width: '100%', marginTop: '12px' }, onClick: () => deleteZone(z.id) }, Icon('trash'), ' Delete Zone')
+            project.zones.length > 1 && h('button', { className: 'btn-primary', style: { backgroundColor: 'var(--btn-delete-bg)', color: 'var(--btn-danger-text)', width: '100%', marginTop: '12px' }, onClick: () => deleteZone(z.id) }, Icon('trash'), ' Delete Zone')
         ),
         !s && z && h('div', { className: 'settings-group' },
             h('h3', null, 'Auto Layout'),

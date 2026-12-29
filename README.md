@@ -50,10 +50,10 @@ go test -v ./...
 ```
 
 ### Run Frontend Tests
-Run the acoustic-engine, project-sanitizer, palette, auto-layout, undo-history, speaker-library, blueprint-path and heatmap-grid unit tests (Node's built-in test runner, no extra dependencies):
+Run the acoustic-engine, project-sanitizer, palette, auto-layout, undo-history, speaker-library, blueprint-path, heatmap-grid and color-variable unit tests (Node's built-in test runner, no extra dependencies):
 ```bash
 cd frontend
-node --test src/acoustics.test.js src/utils/projectSanitizer.test.js src/utils/palette.test.js src/utils/autoLayout.test.js src/utils/history.test.js src/utils/speakerLibrary.test.js src/utils/blueprintPath.test.js src/utils/heatmapGrid.test.js
+node --test src/acoustics.test.js src/utils/projectSanitizer.test.js src/utils/palette.test.js src/utils/autoLayout.test.js src/utils/history.test.js src/utils/speakerLibrary.test.js src/utils/blueprintPath.test.js src/utils/heatmapGrid.test.js src/utils/colorTokens.test.js
 ```
 
 ### Compile Production Binary
@@ -98,7 +98,8 @@ As you move away from a ceiling speaker, high-pitched sounds (which carry speech
 *   `frontend/`: Vite-based React frontend project.
     *   `src/App.jsx`: Main application controller and react states.
     *   `src/acoustics.js`: Pure JavaScript acoustic math engine.
-    *   `src/utils/`: CSV parser, project-file sanitizer, heatmap palette, auto-layout engine and undo history (each with `*.test.js`).
+    *   `src/utils/`: CSV parser, project-file sanitizer, heatmap palette, auto-layout engine, undo history and more, with their `*.test.js` files.
+    *   `src/style.css`: Styles. Every color value is defined once in `:root` as a named variable (the heatmap palette is in `src/utils/palette.js`); `colorTokens.test.js` rejects colors written anywhere else.
     *   `src/components/`: Reusable UI panels (`Canvas.jsx`, `RoomPanel.jsx`, `LibraryPanel.jsx`).
 *   `docs/`: User manuals (`manual_JP.md`, `manual_EN.md`) and technical references (`TechReference_JP.md`, `TechReference_EN.md`).
 *   `.docs/`: Archive directory for accepted development milestones and task logs.

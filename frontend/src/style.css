@@ -27,11 +27,15 @@
 
     /* ボタン */
     --btn-accent-bg: #6366f1;
+    --btn-accent-text: #fff;
     --btn-danger-bg: #ef4444;
+    --btn-delete-bg: #f43f5e; /* 設定欄の削除ボタン */
+    --btn-danger-text: #fff;
     --btn-hover-bg: rgba(148, 163, 184, 0.12);
     --danger-border: rgba(244, 63, 94, 0.3);
 
     /* 入力欄 */
+    --field-bg: #020617;
     --select-bg: #1e293b;
     --select-text: #fff;
 
@@ -43,6 +47,7 @@
     --probe-spl: #38bdf8;
     --probe-snr: #facc15;
     --probe-close: #fff;
+    --probe-divider: rgba(255, 255, 255, 0.1);
     --fidelity-none: #94a3b8;
     --fidelity-full: #10b981;
     --fidelity-good: #34d399;
@@ -94,6 +99,7 @@
     --canvas-disabled: #64748b;
     --canvas-disabled-cross: #fff;
     --canvas-label: #fff;
+    --canvas-label-disabled: #64748b;
     --canvas-tilt: #fbbf24;
     --canvas-probe: #facc15;
     --canvas-calibrate: #facc15;
@@ -219,8 +225,8 @@ body {
     font-weight: 600;
 }
 
-.btn-accent { background-color: var(--btn-accent-bg); }
-.btn-danger { background-color: var(--btn-danger-bg); padding: 0 12px; min-width: 40px; justify-content: center; }
+.btn-accent { background-color: var(--btn-accent-bg); color: var(--btn-accent-text); }
+.btn-danger { background-color: var(--btn-danger-bg); color: var(--btn-danger-text); padding: 0 12px; min-width: 40px; justify-content: center; }
 
 /* ボタン共通: ホバー・キーボードフォーカス・無効状態 */
 .btn-primary, .btn-secondary {
@@ -326,7 +332,7 @@ body {
 
 .input-field input, .input-field select {
     width: 100%;
-    background-color: var(--bg-color);
+    background-color: var(--field-bg);
     border: 1px solid var(--border-color);
     color: var(--text-primary);
     padding: 6px 8px;
@@ -655,17 +661,17 @@ input[type="number"] {
 }
 
 .toast-success {
-    background: var(--toast-success-bg); /* Emerald Green */
+    background: var(--toast-success-bg);
     border-color: var(--toast-success-border);
 }
 
 .toast-error {
-    background: var(--toast-error-bg); /* Crimson Red */
+    background: var(--toast-error-bg);
     border-color: var(--toast-error-border);
 }
 
 .toast-info {
-    background: var(--toast-info-bg); /* Royal Blue */
+    background: var(--toast-info-bg);
     border-color: var(--toast-info-border);
 }
 
@@ -699,21 +705,21 @@ input[type="number"] {
 }
 
 .alert-note {
-    border-left-color: var(--alert-note-border); /* Blue */
+    border-left-color: var(--alert-note-border);
     background: var(--alert-note-bg);
 }
 
 .alert-tip {
-    border-left-color: var(--alert-tip-border); /* Green */
+    border-left-color: var(--alert-tip-border);
     background: var(--alert-tip-bg);
 }
 
 .alert-important {
-    border-left-color: var(--alert-important-border); /* Purple */
+    border-left-color: var(--alert-important-border);
     background: var(--alert-important-bg);
 }
 
 .alert-warning {
-    border-left-color: var(--alert-warning-border); /* Orange */
+    border-left-color: var(--alert-warning-border);
     background: var(--alert-warning-bg);
 }

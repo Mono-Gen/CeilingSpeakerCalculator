@@ -837,7 +837,7 @@ export const App = () => {
                     h('div', { style: { display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 12px' } },
                         h('span', { style: { opacity: 0.7 } }, 'SPL:'), h('span', { style: { color: 'var(--probe-spl)', fontWeight: 'bold' } }, probeValue.spl, ' dB'),
                         h('span', { style: { opacity: 0.7 } }, 'SNR:'), h('span', { style: { color: 'var(--probe-snr)', fontWeight: 'bold' } }, probeValue.snr, ' dB'),
-                        h('span', { style: { opacity: 0.7, gridColumn: '1 / -1', height: '1px', background: 'var(--border-subtle)', margin: '4px 0' } }),
+                        h('span', { style: { opacity: 0.7, gridColumn: '1 / -1', height: '1px', background: 'var(--probe-divider)', margin: '4px 0' } }),
                         h('span', { style: { opacity: 0.7 } }, 'Fidelity:'), h('span', { style: { color: probeValue.fidColor, fontWeight: 'bold' } }, probeValue.fidelity),
                         h('span', { style: { opacity: 0.7 } }, 'Response:'), h('span', { style: { fontWeight: 'bold' } }, `${probeValue.sysResMin} - ${probeValue.effResponseMax >= 1000 ? (probeValue.effResponseMax/1000).toFixed(1) + 'k' : probeValue.effResponseMax}Hz`),
                         h('span', { style: { opacity: 0.7 } }, 'Range:'), h('span', { style: { opacity: 0.8, fontSize: '0.8rem' } }, `${probeValue.sysRanMin} - ${probeValue.effRangeMax >= 1000 ? (probeValue.effRangeMax/1000).toFixed(1) + 'k' : probeValue.effRangeMax}Hz`)

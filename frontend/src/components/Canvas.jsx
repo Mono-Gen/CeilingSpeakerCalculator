@@ -283,7 +283,7 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
             const pwrLabel = isLz ? m.ProgramPower + 'W' : s.tap + 'W';
             
             ctx.font = 'bold 10px Inter';
-            ctx.fillStyle = isEnabled ? colors.label : colors.disabled;
+            ctx.fillStyle = isEnabled ? colors.label : colors.labelDisabled;
             ctx.fillText(s.model + ' (' + pwrLabel + ')', p.x, p.y + (isBox ? 32 : 28));
             
             if (isBox) {
@@ -296,7 +296,7 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
                 const tilt = Math.atan2(dz, distXY) * 180 / Math.PI;
                 
                 ctx.font = '10px Inter';
-                ctx.fillStyle = isEnabled ? colors.tilt : colors.disabled; 
+                ctx.fillStyle = isEnabled ? colors.tilt : colors.labelDisabled; 
                 ctx.fillText('Tilt: ' + Math.round(tilt) + '°', p.x, p.y + 44);
             }
             ctx.shadowBlur = 0;
