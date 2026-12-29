@@ -100,6 +100,8 @@
     --canvas-disabled-cross: #fff;
     --canvas-label: #fff;
     --canvas-label-disabled: #64748b;
+    --canvas-label-print: #0f172a; /* 印刷時の機種名・下向き角・受聴点の名前 */
+    --canvas-label-halo-print: rgba(255, 255, 255, 0.85); /* 印刷時の文字の縁取り */
     --canvas-tilt: #fbbf24;
     --canvas-probe: #facc15;
     --canvas-calibrate: #facc15;

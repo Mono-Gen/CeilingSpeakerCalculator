@@ -192,6 +192,17 @@ export const Canvas = ({ t, project, updProj, updZone, interactionMode, addSpk, 
             }
         });
 
+        // 機種名などの文字。紙では地が白く、ヒートマップの色も濃淡があるので、印刷時は濃い文字を白く縁取る
+        const drawLabel = (text, x, y, color, printColor = colors.labelPrint) => {
+            if (isPrinting) {
+                ctx.strokeStyle = colors.labelHaloPrint; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+                ctx.strokeText(text, x, y);
+                ctx.lineJoin = 'miter';
+            }
+            ctx.fillStyle = isPrinting ? printColor : color;
+            ctx.fillText(text, x, y);
+        };
+
         project.speakers.forEach(s => {
             const p = w2s(s.x, s.y);
             const m = library.find(l => l.Model === s.model);
@@ -285,8 +296,8 @@ export const Canvas = ({ t, project, updProj, updZone, interactionMode, addSpk, 
             const pwrLabel = isLz ? m.ProgramPower + 'W' : s.tap + 'W';
             
             ctx.font = `bold 10px ${fontFamily}`;
-            ctx.fillStyle = isEnabled ? colors.label : colors.labelDisabled;
-            ctx.fillText(s.model + ' (' + pwrLabel + ')', p.x, p.y + (isBox ? 32 : 28));
+            const labelPrint = isEnabled ? colors.labelPrint : colors.labelDisabled;
+            drawLabel(s.model + ' (' + pwrLabel + ')', p.x, p.y + (isBox ? 32 : 28), isEnabled ? colors.label : colors.labelDisabled, labelPrint);
             
             if (isBox) {
                 const sz = parseFloat(s.z ?? z.height) || 0;
@@ -298,8 +309,7 @@ export const Canvas = ({ t, project, updProj, updZone, interactionMode, addSpk, 
                 const tilt = Math.atan2(dz, distXY) * 180 / Math.PI;
                 
                 ctx.font = `10px ${fontFamily}`;
-                ctx.fillStyle = isEnabled ? colors.tilt : colors.labelDisabled; 
-                ctx.fillText(t('canvas.tilt', { deg: Math.round(tilt) }), p.x, p.y + 44);
+                drawLabel(t('canvas.tilt', { deg: Math.round(tilt) }), p.x, p.y + 44, isEnabled ? colors.tilt : colors.labelDisabled, labelPrint);
             }
             ctx.shadowBlur = 0;
         });
@@ -319,8 +329,8 @@ export const Canvas = ({ t, project, updProj, updZone, interactionMode, addSpk, 
             // Dot at exact center
             ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, Math.PI*2); ctx.fillStyle = colors.outline; ctx.fill();
             
-            ctx.fillStyle = colors.probe; ctx.font = `bold 11px ${fontFamily}`; ctx.textAlign = 'left';
-            ctx.fillText(pb.name, p.x + 14, p.y + 4);
+            ctx.font = `bold 11px ${fontFamily}`; ctx.textAlign = 'left';
+            drawLabel(pb.name, p.x + 14, p.y + 4, colors.probe);
         });
 
         if (drag && drag.type === 'cal') {
