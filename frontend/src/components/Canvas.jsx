@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import Icon from '../assets/icons.jsx';
 import Acoustics from '../acoustics.js';
 import { heatColor } from '../utils/palette.js';
+import { readCanvasColors } from '../utils/canvasColors.js';
 import { activeSpeakersIn } from '../utils/heatmapGrid.js';
 
 const h = React.createElement;
@@ -13,6 +14,11 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
     const [img, setImg] = useState(null);
     const [mPos, setMPos] = useState({ x: 0, y: 0 });
     const [hover, setHover] = useState(null);
+    // 図面の色は、表示するときに1回だけ CSS から読み取る
+    const [colors] = useState(() => {
+        const style = getComputedStyle(document.documentElement);
+        return readCanvasColors(name => style.getPropertyValue(name));
+    });
 
     // キャンバスの外でマウスボタンを離しても、ドラッグを終了する(戻ってきたとき、押していないのに動かないように)
     useEffect(() => {
@@ -148,7 +154,7 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
                 ctx.closePath();
                 
                 ctx.setLineDash([]); 
-                ctx.strokeStyle = isPrinting ? '#94a3b8' : (z.id === actZone ? '#38bdf8' : 'rgba(148,163,184,0.3)'); 
+                ctx.strokeStyle = isPrinting ? colors.wallPrint : (z.id === actZone ? colors.wallActive : colors.wall); 
                 ctx.lineWidth = (z.id === actZone && !isPrinting) ? 3 : 1; 
                 ctx.stroke();
             }
@@ -160,16 +166,16 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
                     const isSel = selVertex && selVertex.zId === z.id && selVertex.vIdx === i;
                     ctx.beginPath();
                     ctx.arc(vp.x, vp.y, isSel ? 8 : 6, 0, Math.PI * 2);
-                    ctx.fillStyle = isSel ? '#facc15' : '#38bdf8';
+                    ctx.fillStyle = isSel ? colors.vertexSelected : colors.vertex;
                     ctx.fill();
-                    ctx.strokeStyle = '#fff';
+                    ctx.strokeStyle = colors.vertexOutline;
                     ctx.lineWidth = 1.5;
                     ctx.stroke();
                 });
             }
 
             // Draw rulers for ALL zones (Adaptive)
-            const tickColor = isPrinting ? '#94a3b8' : (z.id === actZone ? '#38bdf8' : 'rgba(148,163,184,0.6)'); 
+            const tickColor = isPrinting ? colors.rulerPrint : (z.id === actZone ? colors.rulerActive : colors.ruler); 
             ctx.strokeStyle = tickColor; ctx.fillStyle = tickColor; ctx.font = 'bold 10px Inter';
             const labelStep = [0.5, 1, 2, 5, 10, 20, 50, 100].find(s => s * scale >= 100) || 100;
             ctx.textAlign = 'center';
@@ -219,8 +225,8 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
                     ctx.clip();
                 }
                 ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI*2); 
-                ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2;
-                ctx.setLineDash([]); ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 4; ctx.stroke(); 
+                ctx.strokeStyle = colors.coverage; ctx.lineWidth = 2;
+                ctx.setLineDash([]); ctx.shadowColor = colors.coverageShadow; ctx.shadowBlur = 4; ctx.stroke(); 
                 ctx.restore();
             }
 
@@ -232,7 +238,7 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
                 const halfBeamRad = (hBeam / 2) * Math.PI / 180;
 
                 // Beam Edges (-6dB lines)
-                ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)'; ctx.setLineDash([10, 5]); ctx.lineWidth = 2;
+                ctx.strokeStyle = colors.beamEdge; ctx.setLineDash([10, 5]); ctx.lineWidth = 2;
                 [angleToTarget - halfBeamRad, angleToTarget + halfBeamRad].forEach(a => {
                     ctx.beginPath(); ctx.moveTo(p.x, p.y);
                     ctx.lineTo(p.x + Math.cos(a) * 2000, p.y + Math.sin(a) * 2000);
@@ -241,12 +247,12 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
 
                 // Center Line
                 ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(tp.x, tp.y);
-                ctx.strokeStyle = '#facc15'; ctx.setLineDash([5, 5]); ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
+                ctx.strokeStyle = colors.target; ctx.setLineDash([5, 5]); ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
                 
                 // Target Handle
                 ctx.beginPath(); ctx.arc(tp.x, tp.y, 8, 0, Math.PI*2);
-                ctx.fillStyle = '#facc15'; ctx.fill();
-                ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2; ctx.stroke();
+                ctx.fillStyle = colors.target; ctx.fill();
+                ctx.strokeStyle = colors.outline; ctx.lineWidth = 2; ctx.stroke();
             }
 
             // 3. Speaker Icon
@@ -255,29 +261,29 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
                 ctx.translate(p.x, p.y);
                 ctx.rotate(Math.atan2(s.ty - s.y, s.tx - s.x));
                 ctx.beginPath(); ctx.rect(-10, -8, 20, 16);
-                ctx.fillStyle = isEnabled ? (s.id === selSpk ? '#fff' : '#38bdf8') : '#64748b'; 
+                ctx.fillStyle = isEnabled ? (s.id === selSpk ? colors.speakerSelected : colors.speaker) : colors.disabled; 
                 ctx.fill();
-                ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2; ctx.stroke();
-                ctx.fillStyle = '#0f172a'; ctx.fillRect(6, -8, 4, 16);
+                ctx.strokeStyle = colors.outline; ctx.lineWidth = 2; ctx.stroke();
+                ctx.fillStyle = colors.outline; ctx.fillRect(6, -8, 4, 16);
                 ctx.restore();
             } else {
                 ctx.beginPath(); ctx.arc(p.x, p.y, s.id === selSpk ? 14 : 10, 0, Math.PI*2); 
-                ctx.fillStyle = isEnabled ? (s.id === selSpk ? '#fff' : '#38bdf8') : '#64748b'; 
+                ctx.fillStyle = isEnabled ? (s.id === selSpk ? colors.speakerSelected : colors.speaker) : colors.disabled; 
                 ctx.fill(); 
-                ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2; ctx.stroke();
+                ctx.strokeStyle = colors.outline; ctx.lineWidth = 2; ctx.stroke();
             }
 
             if (!isEnabled) {
                 ctx.beginPath(); ctx.moveTo(p.x-5, p.y-5); ctx.lineTo(p.x+5, p.y+5);
                 ctx.moveTo(p.x+5, p.y-5); ctx.lineTo(p.x-5, p.y+5);
-                ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+                ctx.strokeStyle = colors.disabledCross; ctx.lineWidth = 2; ctx.stroke();
             }
             
             const isLz = !m.Taps || s.mode === 'low-z';
             const pwrLabel = isLz ? m.ProgramPower + 'W' : s.tap + 'W';
             
             ctx.font = 'bold 10px Inter';
-            ctx.fillStyle = isEnabled ? '#fff' : '#64748b';
+            ctx.fillStyle = isEnabled ? colors.label : colors.disabled;
             ctx.fillText(s.model + ' (' + pwrLabel + ')', p.x, p.y + (isBox ? 32 : 28));
             
             if (isBox) {
@@ -290,7 +296,7 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
                 const tilt = Math.atan2(dz, distXY) * 180 / Math.PI;
                 
                 ctx.font = '10px Inter';
-                ctx.fillStyle = isEnabled ? '#fbbf24' : '#64748b'; 
+                ctx.fillStyle = isEnabled ? colors.tilt : colors.disabled; 
                 ctx.fillText('Tilt: ' + Math.round(tilt) + '°', p.x, p.y + 44);
             }
             ctx.shadowBlur = 0;
@@ -305,21 +311,21 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
             ctx.lineTo(p.x - 10, p.y + 8); // Bottom Left
             ctx.closePath();
             
-            ctx.fillStyle = '#facc15'; ctx.fill();
-            ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2; ctx.stroke();
+            ctx.fillStyle = colors.probe; ctx.fill();
+            ctx.strokeStyle = colors.outline; ctx.lineWidth = 2; ctx.stroke();
             
             // Dot at exact center
-            ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, Math.PI*2); ctx.fillStyle = '#0f172a'; ctx.fill();
+            ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, Math.PI*2); ctx.fillStyle = colors.outline; ctx.fill();
             
-            ctx.fillStyle = '#facc15'; ctx.font = 'bold 11px Inter'; ctx.textAlign = 'left';
+            ctx.fillStyle = colors.probe; ctx.font = 'bold 11px Inter'; ctx.textAlign = 'left';
             ctx.fillText(pb.name, p.x + 14, p.y + 4);
         });
 
         if (drag && drag.type === 'cal') {
             ctx.beginPath(); ctx.moveTo(drag.sx, drag.sy); ctx.lineTo(mPos.x, mPos.y); 
-            ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3; ctx.setLineDash([10,5]); ctx.stroke(); ctx.setLineDash([]);
+            ctx.strokeStyle = colors.calibrate; ctx.lineWidth = 3; ctx.setLineDash([10,5]); ctx.stroke(); ctx.setLineDash([]);
             const d = Math.sqrt(Math.pow(mPos.x - drag.sx, 2) + Math.pow(mPos.y - drag.sy, 2));
-            ctx.fillStyle = '#facc15'; ctx.font = '12px Inter'; ctx.fillText(Math.round(d) + 'px', mPos.x + 10, mPos.y + 10);
+            ctx.fillStyle = colors.calibrate; ctx.font = '12px Inter'; ctx.fillText(Math.round(d) + 'px', mPos.x + 10, mPos.y + 10);
         }
     }, [project.speakers, project.zones, heatStep, project.heatmapRange, project.snrRange, project.frequency, project.ambientNoise, project.showHeatmap, library, img, view, drag, mPos, actZone, selSpk, disp, scale, isPrinting]);
 

@@ -73,8 +73,30 @@
     --alert-warning-border: #f59e0b;
     --alert-warning-bg: rgba(245, 158, 11, 0.08);
 
-    /* 図面 */
+    /* 図面(--canvas-bg 以外は utils/canvasColors.js が読み取り、canvas の描画に使う) */
     --canvas-bg: #000;
+    --canvas-wall: rgba(148, 163, 184, 0.3);
+    --canvas-wall-active: #38bdf8;
+    --canvas-wall-print: #94a3b8;
+    --canvas-ruler: rgba(148, 163, 184, 0.6);
+    --canvas-ruler-active: #38bdf8;
+    --canvas-ruler-print: #94a3b8;
+    --canvas-vertex: #38bdf8;
+    --canvas-vertex-selected: #facc15;
+    --canvas-vertex-outline: #fff;
+    --canvas-coverage: #fbbf24;
+    --canvas-coverage-shadow: rgba(0, 0, 0, 0.5);
+    --canvas-beam-edge: rgba(255, 255, 255, 0.25);
+    --canvas-target: #facc15;
+    --canvas-outline: #0f172a; /* スピーカー・向きの目標・受聴点の縁取り */
+    --canvas-speaker: #38bdf8;
+    --canvas-speaker-selected: #fff;
+    --canvas-disabled: #64748b;
+    --canvas-disabled-cross: #fff;
+    --canvas-label: #fff;
+    --canvas-tilt: #fbbf24;
+    --canvas-probe: #facc15;
+    --canvas-calibrate: #facc15;
 
     /* 印刷(テーマに関係なく、白地に黒) */
     --print-bg: #fff;
