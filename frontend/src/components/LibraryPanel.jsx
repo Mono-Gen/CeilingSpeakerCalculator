@@ -4,7 +4,7 @@ import { parseSpeakersCSV } from '../utils/csvParser.js';
 
 const h = React.createElement;
 
-export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, onRenameSpeaker, onDeleteSpeaker, wailsMode = false, onOpenFolder, onSelectFolder }) => {
+export const LibraryPanel = ({ t, selModel, setSelModel, library, onSaveSpeakers, onRenameSpeaker, onDeleteSpeaker, wailsMode = false, onOpenFolder, onSelectFolder }) => {
     const [isEditing, setIsEditing] = useState(false);
     const [editItem, setEditItem] = useState(null);
     const [originalModel, setOriginalModel] = useState(null);
@@ -36,7 +36,7 @@ export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, o
             try {
                 const newLib = parseSpeakersCSV(ev.target.result);
                 if (newLib.length) onSaveSpeakers(newLib);
-            } catch (err) { alert('CSV Import failed. Check format.'); }
+            } catch (err) { alert(t('err.importCsv')); }
         };
         reader.readAsText(f);
     };
@@ -48,7 +48,7 @@ export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, o
     const saveEdit = async (item) => {
         if (saving) return;
         if (originalModel === null && library.some(m => m.Model === item.Model)
-            && !window.confirm(`Speaker "${item.Model}" already exists. Overwrite it?`)) return;
+            && !window.confirm(t('ask.overwriteSpeaker', { name: item.Model }))) return;
         setSaving(true);
         try {
             const ok = originalModel !== null && originalModel !== item.Model
@@ -61,7 +61,7 @@ export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, o
     };
 
     const handleDelete = (modelName) => {
-        const confirmDelete = window.confirm(`Are you sure you want to delete ${modelName}?`);
+        const confirmDelete = window.confirm(t('ask.deleteSpeaker', { name: modelName }));
         if (confirmDelete) onDeleteSpeaker(modelName);
     };
 
@@ -70,10 +70,10 @@ export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, o
         const isReqValid = editItem.Model && editItem.Sensitivity > 0 && (editItem.Taps || editItem.ProgramPower > 0);
 
         return h('div', { className: 'settings-group' },
-            h('h3', null, 'Edit Speaker'),
-            h('div', { className: 'input-field' }, h('label', null, h('span', { style: { color: 'var(--danger-color)' } }, '* '), 'Model Name'), h('input', { type: 'text', value: editItem.Model, onChange: e => setEditItem({ ...editItem, Model: e.target.value }) })),
+            h('h3', null, t('lib.edit')),
+            h('div', { className: 'input-field' }, h('label', null, h('span', { style: { color: 'var(--danger-color)' } }, '* '), t('lib.model')), h('input', { type: 'text', value: editItem.Model, onChange: e => setEditItem({ ...editItem, Model: e.target.value }) })),
             h('div', { className: 'input-field' }, 
-                h('label', null, 'Speaker Type'), 
+                h('label', null, t('lib.type')), 
                 h('select', { 
                     value: editItem.Type || 'full-range', 
                     onChange: e => {
@@ -83,12 +83,12 @@ export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, o
                     },
                     style: { width: '100%', padding: '8px', borderRadius: '6px', backgroundColor: 'var(--select-bg)', color: 'var(--select-text)', border: '1px solid var(--border-subtle)' }
                 }, 
-                    h('option', { value: 'full-range', style: { color: 'var(--select-text)', background: 'var(--select-bg)' } }, 'Full-Range Speaker'),
-                    h('option', { value: 'subwoofer', style: { color: 'var(--select-text)', background: 'var(--select-bg)' } }, 'Subwoofer')
+                    h('option', { value: 'full-range', style: { color: 'var(--select-text)', background: 'var(--select-bg)' } }, t('lib.fullRange')),
+                    h('option', { value: 'subwoofer', style: { color: 'var(--select-text)', background: 'var(--select-bg)' } }, t('lib.subwoofer'))
                 )
             ),
             h('div', { className: 'input-field' }, 
-                h('label', null, 'Form Factor (Placement)'), 
+                h('label', null, t('lib.formFactor')), 
                 h('select', { 
                     value: editItem.FormFactor || 'ceiling', 
                     onChange: e => {
@@ -97,37 +97,37 @@ export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, o
                     },
                     style: { width: '100%', padding: '8px', borderRadius: '6px', backgroundColor: 'var(--select-bg)', color: 'var(--select-text)', border: '1px solid var(--border-subtle)' }
                 }, 
-                    h('option', { value: 'ceiling', style: { color: 'var(--select-text)', background: 'var(--select-bg)' } }, 'Ceiling Speaker'),
-                    h('option', { value: 'box', style: { color: 'var(--select-text)', background: 'var(--select-bg)' } }, 'Surface/Box Speaker')
+                    h('option', { value: 'ceiling', style: { color: 'var(--select-text)', background: 'var(--select-bg)' } }, t('lib.ceiling')),
+                    h('option', { value: 'box', style: { color: 'var(--select-text)', background: 'var(--select-bg)' } }, t('lib.box'))
                 )
             ),
-            h('div', { className: 'input-field' }, h('label', null, h('span', { style: { color: 'var(--danger-color)' } }, '* '), 'Sensitivity (1W/1m)'), h('input', { 
+            h('div', { className: 'input-field' }, h('label', null, h('span', { style: { color: 'var(--danger-color)' } }, '* '), t('lib.sensitivity')), h('input', { 
                 type: 'number', 
                 value: (editItem.Sensitivity === null || editItem.Sensitivity === undefined) ? '' : editItem.Sensitivity, 
                 onChange: e => setEditItem({ ...editItem, Sensitivity: e.target.value === '' ? null : parseFloat(e.target.value) }) 
             })),
-            h('div', { className: 'input-field' }, h('label', null, 'Taps (W, comma separated)'), h('input', { type: 'text', value: editItem.Taps || '', onChange: e => setEditItem({ ...editItem, Taps: e.target.value }) })),
+            h('div', { className: 'input-field' }, h('label', null, t('lib.taps')), h('input', { type: 'text', value: editItem.Taps || '', onChange: e => setEditItem({ ...editItem, Taps: e.target.value }) })),
             h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' } },
-                h('div', { className: 'input-field' }, h('label', null, 'Continuous (W)'), h('input', { 
+                h('div', { className: 'input-field' }, h('label', null, t('lib.continuous')), h('input', { 
                     type: 'number', 
                     value: (editItem.MaxPower === null || editItem.MaxPower === undefined) ? '' : editItem.MaxPower, 
                     onChange: e => setEditItem({ ...editItem, MaxPower: e.target.value === '' ? null : parseFloat(e.target.value) }) 
                 })),
-                h('div', { className: 'input-field' }, h('label', null, 'Program (W)'), h('input', { 
+                h('div', { className: 'input-field' }, h('label', null, t('lib.program')), h('input', { 
                     type: 'number', 
                     value: (editItem.ProgramPower === null || editItem.ProgramPower === undefined) ? '' : editItem.ProgramPower, 
                     onChange: e => setEditItem({ ...editItem, ProgramPower: e.target.value === '' ? null : parseFloat(e.target.value) }) 
                 }))
             ),
-            h('div', { className: 'input-field', style: { fontSize: '0.65rem', opacity: 0.6, marginTop: '-8px' } }, 'Note: Either Taps or Program Power is required.'),
-            h('div', { className: 'input-field' }, h('label', null, 'Product URL'), h('input', { type: 'text', value: editItem.url || '', onChange: e => setEditItem({ ...editItem, url: e.target.value }) })),
+            h('div', { className: 'input-field', style: { fontSize: '0.65rem', opacity: 0.6, marginTop: '-8px' } }, t('lib.powerNote')),
+            h('div', { className: 'input-field' }, h('label', null, t('lib.url')), h('input', { type: 'text', value: editItem.url || '', onChange: e => setEditItem({ ...editItem, url: e.target.value }) })),
             
-            editItem.Type === 'subwoofer' ? h('div', { style: { padding: '10px', backgroundColor: 'var(--accent-soft)', borderRadius: '6px', marginTop: '15px', fontSize: '0.75rem', color: 'var(--accent-color)' } }, Icon('activity'), ' Subwoofer: Coverage is fixed to 180\u00B0.') : 
+            editItem.Type === 'subwoofer' ? h('div', { style: { padding: '10px', backgroundColor: 'var(--accent-soft)', borderRadius: '6px', marginTop: '15px', fontSize: '0.75rem', color: 'var(--accent-color)' } }, Icon('activity'), ' ', t('lib.subCoverage')) : 
             h('div', null,
-                h('h4', { style: { marginTop: '15px', marginBottom: '8px', fontSize: '0.8rem' } }, 'Coverage Angles (\u00B0)'),
+                h('h4', { style: { marginTop: '15px', marginBottom: '8px', fontSize: '0.8rem' } }, t('lib.angles')),
                 h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', alignItems: 'flex-start' } },
                     h('div', { className: 'input-field' }, 
-                        h('label', null, h('span', { style: { color: 'var(--danger-color)' } }, '* '), isBox ? 'Horizontal (H)' : 'Broadband (Avg.)'), 
+                        h('label', null, h('span', { style: { color: 'var(--danger-color)' } }, '* '), isBox ? t('lib.horizontal') : t('lib.broadband')), 
                         h('input', { 
                             type: 'number', 
                             value: isBox ? ((editItem.H_Beam === null || editItem.H_Beam === undefined) ? '' : editItem.H_Beam) : ((editItem.Profiles?.broadband === null || editItem.Profiles?.broadband === undefined) ? '' : editItem.Profiles.broadband), 
@@ -151,7 +151,7 @@ export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, o
                         })
                     ),
                     h('div', { className: 'input-field' }, 
-                        h('label', null, isBox ? h('span', null, h('span', { style: { color: 'var(--danger-color)' } }, '* '), 'Vertical (V)') : `4kHz (Strict / ${editItem._manual4k ? 'Manual' : 'Auto'})`), 
+                        h('label', null, isBox ? h('span', null, h('span', { style: { color: 'var(--danger-color)' } }, '* '), t('lib.vertical')) : t(editItem._manual4k ? 'lib.f4kManual' : 'lib.f4kAuto')), 
                         h('input', { 
                             type: 'number', 
                             value: isBox ? ((editItem.V_Beam === null || editItem.V_Beam === undefined) ? '' : editItem.V_Beam) : ((editItem.Profiles?.f4k === null || editItem.Profiles?.f4k === undefined) ? '' : editItem.Profiles.f4k), 
@@ -177,10 +177,10 @@ export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, o
             ),
 
             h('div', { className: 'settings-group' },
-                h('h3', { style: { fontSize: '0.8rem', marginBottom: '8px' } }, 'Frequency Capabilities (Hz)'),
+                h('h3', { style: { fontSize: '0.8rem', marginBottom: '8px' } }, t('lib.freq')),
                 h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '8px' } },
                     h('div', { className: 'input-field' },
-                        h('label', null, 'Range Min (-10dB)'),
+                        h('label', null, t('lib.rangeMin')),
                         h('input', { 
                             type: 'number', 
                             value: (editItem.FreqRange?.min === null || editItem.FreqRange?.min === undefined) ? '' : editItem.FreqRange.min, 
@@ -188,7 +188,7 @@ export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, o
                         })
                     ),
                     h('div', { className: 'input-field' },
-                        h('label', null, 'Range Max (-10dB)'),
+                        h('label', null, t('lib.rangeMax')),
                         h('input', { 
                             type: 'number', 
                             value: (editItem.FreqRange?.max === null || editItem.FreqRange?.max === undefined) ? '' : editItem.FreqRange.max, 
@@ -198,7 +198,7 @@ export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, o
                 ),
                 h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' } },
                     h('div', { className: 'input-field' },
-                        h('label', null, 'Response Min (±3dB)'),
+                        h('label', null, t('lib.respMin')),
                         h('input', { 
                             type: 'number', 
                             value: (editItem.FreqResponse?.min === null || editItem.FreqResponse?.min === undefined) ? '' : editItem.FreqResponse.min, 
@@ -206,7 +206,7 @@ export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, o
                         })
                     ),
                     h('div', { className: 'input-field' },
-                        h('label', null, 'Response Max (±3dB)'),
+                        h('label', null, t('lib.respMax')),
                         h('input', { 
                             type: 'number', 
                             value: (editItem.FreqResponse?.max === null || editItem.FreqResponse?.max === undefined) ? '' : editItem.FreqResponse.max, 
@@ -218,11 +218,11 @@ export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, o
 
             h('div', null,
                 h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '15px', marginBottom: '8px' } },
-                    h('h4', { style: { margin: 0, fontSize: '0.8rem' } }, 'Pro Specs (DI & Sensitivity Offset)'),
-                    h('button', { className: 'btn-secondary', style: { padding: '2px 8px', fontSize: '0.65rem' }, onClick: () => setEditItem({ ...editItem, Specs: [...(editItem.Specs || []), { start: 1000, end: 16000, di: 7.6, sens: 0 }] }) }, '+ Add Band')
+                    h('h4', { style: { margin: 0, fontSize: '0.8rem' } }, t('lib.proSpecs')),
+                    h('button', { className: 'btn-secondary', style: { padding: '2px 8px', fontSize: '0.65rem' }, onClick: () => setEditItem({ ...editItem, Specs: [...(editItem.Specs || []), { start: 1000, end: 16000, di: 7.6, sens: 0 }] }) }, t('lib.addBand'))
                 ),
                 (editItem.Specs || []).length > 0 && h('div', { style: { display: 'grid', gridTemplateColumns: '85px 85px 1fr 1fr 30px', gap: '4px', marginBottom: '4px', opacity: 0.6, fontSize: '0.6rem', textAlign: 'center' } },
-                    h('div', null, 'Start (Hz)'), h('div', null, 'End (Hz)'), h('div', null, 'DI'), h('div', null, 'Sens'), h('div', null, '')
+                    h('div', null, t('lib.start')), h('div', null, t('lib.end')), h('div', null, 'DI'), h('div', null, t('lib.sens')), h('div', null, '')
                 ),
                 (editItem.Specs || []).map((sp, i) => h('div', { key: i, style: { display: 'grid', gridTemplateColumns: '85px 85px 1fr 1fr 30px', gap: '4px', marginBottom: '4px', alignItems: 'center' } },
                     h('div', { className: 'input-field', style: { marginBottom: 0 } }, h('input', { 
@@ -265,39 +265,39 @@ export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, o
                     })),
                     h('button', { className: 'btn-secondary', style: { padding: '4px', color: 'var(--danger-color)' }, onClick: () => { const n = editItem.Specs.filter((_, idx) => idx !== i); setEditItem({ ...editItem, Specs: n }); } }, Icon('trash'))
                 )),
-                (editItem.Specs || []).length === 0 && h('div', { style: { fontSize: '0.65rem', opacity: 0.5, fontStyle: 'italic' } }, 'No band-specific data (using defaults).')
+                (editItem.Specs || []).length === 0 && h('div', { style: { fontSize: '0.65rem', opacity: 0.5, fontStyle: 'italic' } }, t('lib.noBands'))
             ),
             h('div', { style: { display: 'flex', gap: '8px', marginTop: '20px' } },
-                h('button', { className: 'btn-primary', style: { flex: 1, opacity: isReqValid && !saving ? 1 : 0.5, cursor: isReqValid ? 'pointer' : 'not-allowed' }, disabled: saving, onClick: () => isReqValid && saveEdit(editItem) }, 'Save'),
-                h('button', { className: 'btn-secondary', style: { flex: 1 }, disabled: saving, onClick: () => setEditItem(null) }, 'Cancel')
+                h('button', { className: 'btn-primary', style: { flex: 1, opacity: isReqValid && !saving ? 1 : 0.5, cursor: isReqValid ? 'pointer' : 'not-allowed' }, disabled: saving, onClick: () => isReqValid && saveEdit(editItem) }, t('lib.save')),
+                h('button', { className: 'btn-secondary', style: { flex: 1 }, disabled: saving, onClick: () => setEditItem(null) }, t('lib.cancel'))
             )
         );
     }
 
     return h('div', { className: 'settings-group' },
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' } },
-            h('h3', { style: { margin: 0 } }, 'Speaker Library'),
-            h('button', { className: 'btn-secondary', style: { fontSize: '0.7rem', padding: '6px 12px', backgroundColor: isEditing ? 'var(--accent-color)' : 'var(--surface-subtle)', color: isEditing ? 'var(--text-on-accent)' : 'inherit' }, onClick: () => setIsEditing(!isEditing) }, Icon(isEditing ? 'x' : 'settings'), isEditing ? ' Done' : ' Manage')
+            h('h3', { style: { margin: 0 } }, t('lib.title')),
+            h('button', { className: 'btn-secondary', style: { fontSize: '0.7rem', padding: '6px 12px', backgroundColor: isEditing ? 'var(--accent-color)' : 'var(--surface-subtle)', color: isEditing ? 'var(--text-on-accent)' : 'inherit' }, onClick: () => setIsEditing(!isEditing) }, Icon(isEditing ? 'x' : 'settings'), ' ', t(isEditing ? 'lib.done' : 'lib.manage'))
         ),
         isEditing ? h('div', null,
             h('div', { style: { display: 'flex', gap: '8px', marginBottom: '10px' } },
-                h('button', { className: 'btn-secondary', style: { flex: 1, fontSize: '0.65rem', padding: '6px' }, onClick: exportCSV }, Icon('save'), ' Export CSV (Bulk)'),
-                h('label', { className: 'btn-secondary', style: { flex: 1, fontSize: '0.65rem', padding: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', cursor: 'pointer' } }, Icon('plus'), ' Import CSV (Bulk)', h('input', { type: 'file', hidden: true, accept: '.csv', onChange: importCSV }))
+                h('button', { className: 'btn-secondary', style: { flex: 1, fontSize: '0.65rem', padding: '6px' }, onClick: exportCSV }, Icon('save'), ' ', t('lib.exportCsv')),
+                h('label', { className: 'btn-secondary', style: { flex: 1, fontSize: '0.65rem', padding: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', cursor: 'pointer' } }, Icon('plus'), ' ', t('lib.importCsv'), h('input', { type: 'file', hidden: true, accept: '.csv', onChange: importCSV }))
             ),
             h('div', { style: { display: 'flex', gap: '8px', marginBottom: '15px' } },
-                (wailsMode && onOpenFolder) && h('button', { className: 'btn-secondary', style: { flex: 1, fontSize: '0.7rem', padding: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }, onClick: onOpenFolder }, Icon('folder'), ' Open Location'),
-                (wailsMode && onSelectFolder) && h('button', { className: 'btn-secondary', style: { flex: 1, fontSize: '0.7rem', padding: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }, onClick: onSelectFolder }, Icon('settings'), ' Change Folder...')
+                (wailsMode && onOpenFolder) && h('button', { className: 'btn-secondary', style: { flex: 1, fontSize: '0.7rem', padding: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }, onClick: onOpenFolder }, Icon('folder'), ' ', t('lib.openFolder')),
+                (wailsMode && onSelectFolder) && h('button', { className: 'btn-secondary', style: { flex: 1, fontSize: '0.7rem', padding: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }, onClick: onSelectFolder }, Icon('settings'), ' ', t('lib.changeFolder'))
             ),
-            h('button', { className: 'btn-primary', style: { width: '100%', marginBottom: '15px' }, onClick: () => openEditor({ Model: 'New Speaker', Type: 'full-range', FormFactor: 'ceiling', Sensitivity: 89, Taps: '30,15,7.5', MaxPower: 40, ProgramPower: 80, FreqResponse: { min: 80, max: 16000 }, FreqRange: { min: 60, max: 20000 }, Profiles: { broadband: 120, f1k: 120, f2k: 110, f4k: 90 }, Specs: [], url: '' }, null) }, Icon('plus'), ' Add New Speaker'),
+            h('button', { className: 'btn-primary', style: { width: '100%', marginBottom: '15px' }, onClick: () => openEditor({ Model: 'New Speaker', Type: 'full-range', FormFactor: 'ceiling', Sensitivity: 89, Taps: '30,15,7.5', MaxPower: 40, ProgramPower: 80, FreqResponse: { min: 80, max: 16000 }, FreqRange: { min: 60, max: 20000 }, Profiles: { broadband: 120, f1k: 120, f2k: 110, f4k: 90 }, Specs: [], url: '' }, null) }, Icon('plus'), ' ', t('lib.add')),
             library.map(m => h('div', { key: m.Model, className: 'speaker-card', style: { display: 'flex', alignItems: 'center', gap: '12px', cursor: 'default', padding: '12px' } },
-                h('div', { style: { flex: 1, fontSize: '0.85rem', fontWeight: 600 } }, m.Model, h('span', { style: { fontSize: '0.65rem', marginLeft: '6px', opacity: 0.6 } }, m.Type === 'subwoofer' ? '[SUB]' : m.FormFactor === 'box' ? '[BOX]' : '')),
+                h('div', { style: { flex: 1, fontSize: '0.85rem', fontWeight: 600 } }, m.Model, h('span', { style: { fontSize: '0.65rem', marginLeft: '6px', opacity: 0.6 } }, m.Type === 'subwoofer' ? t('lib.subTag') : m.FormFactor === 'box' ? t('lib.boxTag') : '')),
                 h('div', { style: { display: 'flex', gap: '6px' } },
                     h('button', { className: 'btn-secondary', style: { padding: '8px' }, onClick: () => openEditor(m, m.Model) }, Icon('settings')),
                     h('button', { className: 'btn-secondary', style: { padding: '8px', color: 'var(--danger-color)', borderColor: 'var(--danger-border)' }, onClick: () => handleDelete(m.Model) }, Icon('trash'))
                 )
             ))
         ) : h('div', null,
-            h('p', { style: { fontSize: '0.7rem', color: 'var(--text-secondary)', marginBottom: '12px' } }, 'Drag speakers onto the canvas.'),
+            h('p', { style: { fontSize: '0.7rem', color: 'var(--text-secondary)', marginBottom: '12px' } }, t('lib.dragHint')),
             library.map(m => h('div', { 
                 key: m.Model, 
                 className: 'speaker-card ' + (selModel === m.Model ? 'selected' : ''), 
@@ -308,7 +308,7 @@ export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, o
                 h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
                     h('div', null,
                         h('div', { style: { fontWeight: 600, fontSize: '0.85rem' } }, m.Model),
-                        h('div', { style: { fontSize: '0.7rem', color: 'var(--text-secondary)' } }, (m.Profiles?.broadband ?? m.H_Beam ?? 90) + '\u00B0 (Avg)')
+                        h('div', { style: { fontSize: '0.7rem', color: 'var(--text-secondary)' } }, t('lib.avgAngle', { n: m.Profiles?.broadband ?? m.H_Beam ?? 90 }))
                     ),
                     m.url && h('a', { href: m.url, target: '_blank', onClick: e => e.stopPropagation(), style: { color: 'var(--accent-color)' } }, Icon('mouse'))
                 )

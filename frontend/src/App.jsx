@@ -12,6 +12,8 @@ import { isAbsoluteRef, rebaseBlueprint, followSave } from './utils/blueprintPat
 import { validateAndSanitizeProject } from './utils/projectSanitizer.js';
 import { legendGradient } from './utils/palette.js';
 import { generateLayout, evaluateLayout, computeAutoRadius, mergeAutoLayout } from './utils/autoLayout.js';
+import { detectLang, dateLocale, translate, render, msg, errorDetail } from './utils/i18n.js';
+import { loadSetting, saveSetting } from './utils/settings.js';
 import { createHistory, recordChange, undo as undoHistory, redo as redoHistory, canUndo, canRedo, snapshotOf, restoreSnapshot, isDirty, beginGesture, endGesture, breakCoalescing, mapHistory } from './utils/history.js';
 
 const h = React.createElement;
@@ -25,6 +27,25 @@ const generateUUID = () => {
 };
 
 export const App = () => {
+    // 表示言語。プロジェクトのデータではないので、未保存の判定にも、元に戻す履歴にも関わらない
+    const [lang, setLang] = useState(() => detectLang(loadSetting('lang'), navigator.language));
+    const t = useCallback((key, params) => translate(lang, key, params), [lang]);
+    // 確認の小窓など、非同期の処理の後で出す文のため、最新の言語を参照する
+    const langRef = useRef(lang);
+    const langSeqRef = useRef(Date.now());
+    const say = useCallback((key, params) => translate(langRef.current, key, params), []);
+    const switchLang = () => {
+        const next = lang === 'ja' ? 'en' : 'ja';
+        saveSetting('lang', next);
+        setLang(next);
+    };
+    useLayoutEffect(() => {
+        langRef.current = lang;
+        document.documentElement.lang = lang; // 漢字の字形と、読み上げの言語を合わせる
+        // 保存や終了確認のダイアログは Go 側が出すので、言語を伝える(番号は、届く順の入れ替わりを防ぐため)
+        Backend.SetLanguage(++langSeqRef.current, lang).catch(err => console.error("Failed to report the language:", err));
+    }, [lang]);
+
     // Current opened project file path on desktop
     const [currentPath, setCurrentPathState] = useState('');
     // 保存の完了時など、画面の更新を待たずに最新の場所を知る必要がある処理のため、Ref も同時に更新する
@@ -38,6 +59,7 @@ export const App = () => {
     // Toast Notification System state
     const [toasts, setToasts] = useState([]);
 
+    // message は msg() で作る。文にするのは表示するときなので、表示中に言語を切り替えると訳も変わる
     const showToast = useCallback((message, type = 'info', duration = 3000) => {
         const id = generateUUID();
         setToasts(t => [...t, { id, message, type }]);
@@ -76,7 +98,7 @@ export const App = () => {
         // Load library from Go
         runLibraryOp(async () => applyLocalLibrary((await Backend.GetLibrary()) || [])).catch(err => {
             console.error("Failed to load speaker library:", err);
-            showToast("Failed to load speaker library: " + (err.message || err), "error");
+            showToast(msg('err.loadLibrary', { e: errorDetail(err) }), "error");
         });
 
         // Load recent files history
@@ -84,7 +106,7 @@ export const App = () => {
             setRecentFiles(files || []);
         }).catch(err => {
             console.error("Failed to load recent files:", err);
-            showToast("Failed to load recent files history: " + (err.message || err), "error");
+            showToast(msg('err.loadRecent', { e: errorDetail(err) }), "error");
         });
     }, []);
 
@@ -113,14 +135,14 @@ export const App = () => {
             }).catch(err => {
                 if (cancelled) return;
                 console.error("Failed to load blueprint file:", err);
-                showToast("Failed to load blueprint image: " + (err.message || err), "error");
+                showToast(msg('err.loadBlueprint', { e: errorDetail(err) }), "error");
                 // 読み込みエラー時は以前表示されていた表示URLを維持する（即時nullにして画面を真っ白にしない）
             });
         } else {
             // 相対パスだが基準となるプロジェクトパスが無い(D&D読込など)。
             // 前のプロジェクトの図面が残らないよう消し、理由を通知する。
             setBlueprintDisplayUrl(null);
-            showToast("Blueprint image could not be resolved. Save the project first or re-select the blueprint.", "error");
+            showToast(msg('err.blueprintUnresolved'), "error");
         }
         return () => { cancelled = true; };
     }, [project.blueprintUrl, currentPath]);
@@ -130,7 +152,7 @@ export const App = () => {
             setRecentFiles(files || []);
         }).catch(err => {
             console.error("Failed to refresh recent files:", err);
-            showToast("Failed to update recent files list: " + (err.message || err), "error");
+            showToast(msg('err.updateRecent', { e: errorDetail(err) }), "error");
         });
     };
 
@@ -195,7 +217,7 @@ export const App = () => {
         Backend.SetUnsaved(++unsavedSeqRef.current, dirty).catch(err => console.error("Failed to report the unsaved state:", err));
     }, [dirty]);
     // 未保存の変更があるときだけ確認する(捨ててよければ true)
-    const confirmDiscard = () => !isDirty(projectRef.current, savedRef.current) || window.confirm('You have unsaved changes. Discard them?');
+    const confirmDiscard = () => !isDirty(projectRef.current, savedRef.current) || window.confirm(say('ask.discard'));
 
     // 履歴のスナップショットを現在のプロジェクトへ重ねる(zoom・library は保持される)
     const applySnapshot = useCallback((r) => {
@@ -325,18 +347,18 @@ export const App = () => {
     const autoCountFor = (zoneId) => project.speakers.filter(s => s.auto && s.autoZone === zoneId).length;
 
     const autoLayoutErrors = {
-        'unsupported-model': 'Auto layout supports ceiling speakers only (not surface/box speakers or subwoofers).',
-        'invalid-height': 'Ceiling height must be at least 30 cm above the ear level.',
-        'invalid-radius': 'Could not determine the coverage radius for this speaker.',
-        'invalid-zone': 'The zone shape is invalid.',
-        'invalid-option': 'Invalid layout option.',
-        'too-many': 'Too many speakers would be placed. Choose a wider density or a larger speaker.'
+        'unsupported-model': msg('err.unsupportedModel'),
+        'invalid-height': msg('err.invalidHeight'),
+        'invalid-radius': msg('err.invalidRadius'),
+        'invalid-zone': msg('err.invalidZone'),
+        'invalid-option': msg('err.invalidOption'),
+        'too-many': msg('err.tooMany')
     };
 
     const runAutoLayout = (zoneId, { model, mode, pattern, replaceManual }) => {
         const zone = project.zones.find(z => z.id === zoneId);
         const m = project.library.find(l => l.Model === model);
-        if (!zone || !m) { showToast('Select a ceiling speaker model first.', 'error'); return; }
+        if (!zone || !m) { showToast(msg('err.selectModel'), 'error'); return; }
         const rad = computeAutoRadius(m, zone, project.frequency || 'broadband');
         if (rad.error) { showToast(autoLayoutErrors[rad.error] || rad.error, 'error'); return; }
         const layout = generateLayout(zone.vertices, { radius: rad.radius, mode, pattern });
@@ -350,7 +372,7 @@ export const App = () => {
 
         const ev = evaluateLayout({ vertices: zone.vertices, speakers: placed, library: project.library, height: parseFloat(zone.height), earLevel: parseFloat(zone.earLevel), radius: rad.radius, frequency: project.frequency || 'broadband' });
         const sd = isFinite(ev.stdDev) ? ev.stdDev.toFixed(1) : 'n/a';
-        showToast(`Placed ${placed.length} speakers (spacing ${layout.spacing.toFixed(2)} m, coverage ${(100 * (ev.coverage ?? 0)).toFixed(0)}%, SPL σ ${sd} dB).`, 'success');
+        showToast(msg('toast.placed', { n: placed.length, spacing: layout.spacing.toFixed(2), coverage: (100 * (ev.coverage ?? 0)).toFixed(0), sigma: sd }), 'success');
     };
 
     const clearAutoLayout = (zoneId) => {
@@ -358,7 +380,7 @@ export const App = () => {
         if (n === 0) return;
         updProj({ speakers: projectRef.current.speakers.filter(s => !(s.auto && s.autoZone === zoneId)) });
         setSelSpk(null);
-        showToast(`Removed ${n} auto-placed speakers.`, 'info');
+        showToast(msg('toast.cleared', { n }), 'info');
     };
 
     const probeValue = useMemo(() => {
@@ -369,7 +391,7 @@ export const App = () => {
         );
         const placedModels = Array.from(new Set(zoneSpeakers.map(s => s.model)));
         const modelSpecs = placedModels.map(name => project.library.find(l => l.Model === name)).filter(Boolean);
-        if (modelSpecs.length === 0) return { spl: 'N/A', snr: 'N/A', fidelity: 'N/A', fidColor: 'var(--fidelity-none)', rollOff: '0.0', effResponseMax: 0, effRangeMax: 0, sysResMin: 0, sysRanMin: 0 };
+        if (modelSpecs.length === 0) return { spl: null, snr: null, fidelity: 'probe.none', fidColor: 'var(--fidelity-none)', rollOff: '0.0', effResponseMax: 0, effRangeMax: 0, sysResMin: 0, sysRanMin: 0 };
 
         const spls = zoneSpeakers.map(s => {
             if (!Acoustics.hasLineOfSight(s.x, s.y, p.x, p.y, zone.vertices)) return -Infinity;
@@ -382,7 +404,8 @@ export const App = () => {
             return m && m.Type !== 'subwoofer';
         });
 
-        let fidelity = 'N/A (Sub Only)'; let fidColor = 'var(--fidelity-none)';
+        // 文そのものではなく、文言のキーを持つ(言語を切り替えても計算し直さない)
+        let fidelity = 'probe.subOnly'; let fidColor = 'var(--fidelity-none)';
         let rollOff = 0;
         let total1k = 0, total4k = 0;
 
@@ -404,11 +427,11 @@ export const App = () => {
             total4k = Acoustics.sumSPL(spls4k);
             rollOff = Math.max(total1k - total2k, total1k - total4k);
 
-            fidelity = 'Full'; fidColor = 'var(--fidelity-full)';
-            if (rollOff > 3)  { fidelity = 'Good';      fidColor = 'var(--fidelity-good)'; }
-            if (rollOff > 6)  { fidelity = 'Muffled';   fidColor = 'var(--fidelity-muffled)'; }
-            if (rollOff > 10) { fidelity = 'Poor';       fidColor = 'var(--fidelity-poor)'; }
-            if (rollOff > 15) { fidelity = 'Very Poor';  fidColor = 'var(--fidelity-very-poor)'; }
+            fidelity = 'probe.full'; fidColor = 'var(--fidelity-full)';
+            if (rollOff > 3)  { fidelity = 'probe.good';     fidColor = 'var(--fidelity-good)'; }
+            if (rollOff > 6)  { fidelity = 'probe.muffled';  fidColor = 'var(--fidelity-muffled)'; }
+            if (rollOff > 10) { fidelity = 'probe.poor';     fidColor = 'var(--fidelity-poor)'; }
+            if (rollOff > 15) { fidelity = 'probe.veryPoor'; fidColor = 'var(--fidelity-very-poor)'; }
         }
 
         const catalogResMax = Math.max(...modelSpecs.map(m => m.FreqResponse?.max || 16000));
@@ -416,8 +439,8 @@ export const App = () => {
         const shiftFactor = Math.pow(2, -Math.max(0, rollOff) / 6);
         
         return { 
-            spl: isFinite(total) ? total.toFixed(1) : 'N/A', 
-            snr: isFinite(total) ? (total - (parseFloat(project.ambientNoise) || 0)).toFixed(1) : 'N/A',
+            spl: isFinite(total) ? total.toFixed(1) : null, 
+            snr: isFinite(total) ? (total - (parseFloat(project.ambientNoise) || 0)).toFixed(1) : null,
             fidelity, fidColor, rollOff: rollOff.toFixed(1),
             effResponseMax: Math.round(catalogResMax * shiftFactor),
             effRangeMax: Math.round(catalogRanMax * shiftFactor),
@@ -428,21 +451,25 @@ export const App = () => {
 
     // Go Native dialog actions
     const selectBlueprintFile = () => {
-        Backend.SelectFile("Select Blueprint Image", "Image Files", "*.png;*.jpg;*.jpeg;*.gif;*.bmp").then(path => {
+        Backend.SelectFile(t('ask.pickBlueprint'), t('ask.imageFiles'), "*.png;*.jpg;*.jpeg;*.gif;*.bmp").then(path => {
             if (!path) return;
             // Simply store the absolute path. It will be copied and converted to relative on save.
             updProj({ blueprintUrl: path });
-            showToast("Blueprint file selected.", "success");
+            showToast(msg('toast.blueprintSelected'), "success");
         }).catch(err => {
             console.error(err);
-            showToast("Failed to select blueprint file: " + (err.message || err), "error");
+            showToast(msg('err.selectBlueprint', { e: errorDetail(err) }), "error");
         });
     };
 
+    // 名前の一覧。多いときは先頭の max 件だけにする
+    const shortList = (names, max) => names.length > max
+        ? msg('toast.andMore', { names: names.slice(0, max).join(', '), n: names.length - max })
+        : names.join(', ');
+
     const warnConflicts = (conflicts) => {
         if (!conflicts.length) return;
-        const names = conflicts.slice(0, 5).join(', ') + (conflicts.length > 5 ? `, +${conflicts.length - 5} more` : '');
-        showToast(`Using the specs saved in this project for: ${names}. Your library has different specs and was not changed.`, "info", 12000);
+        showToast(msg('toast.projectSpecs', { names: shortList(conflicts, 5) }), "info", 12000);
     };
 
     // 手元のライブラリを読み込んだ(読み直した)とき: 配置済みの機種の仕様は、プロジェクトのものを保つ
@@ -465,7 +492,7 @@ export const App = () => {
             const { saved, failed } = await saveSpeakers(added, Backend.AddMissingSpeaker);
             localLibRef.current = upsertSpeakers(localLibRef.current, saved);
             failed.forEach(f => console.error("Failed to auto-save loaded speaker:", f.spk.Model, f.error));
-            if (failed.length) showToast(`Failed to save ${failed.length} speaker(s) from the project to the library: ${failed[0].error?.message || failed[0].error}`, "error");
+            if (failed.length) showToast(msg('err.saveProjectSpeakers', { n: failed.length, e: errorDetail(failed[0].error) }), "error");
         });
         sessionRef.current++;
         switchProject({ ...data, library, _ts: Date.now() });
@@ -492,13 +519,13 @@ export const App = () => {
             try {
                 openProject(JSON.parse(res.data), res.path);
                 refreshRecentFiles();
-                showToast("Project loaded successfully.", "success");
+                showToast(msg('toast.loaded'), "success");
             } catch (err) {
-                showToast('Failed to parse project JSON: ' + err.message, "error");
+                showToast(msg('err.parseProject', { e: errorDetail(err) }), "error");
             }
         }).catch(err => {
             if (err && err.toString().includes("cancel")) return;
-            showToast('Error loading project: ' + (err.message || err), "error");
+            showToast(msg('err.loadProject', { e: errorDetail(err) }), "error");
         });
     };
 
@@ -527,18 +554,18 @@ export const App = () => {
         saving.then(result => {
             const savedPath = result?.path;
             if (!savedPath) return;
-            if (result.warning) showToast(result.warning, "error", 12000);
+            if (result.warning) showToast(errorDetail(result.warning), "error", 12000);
             // 保存中に別プロジェクトへ切り替わっていたら、保存先パスなどを現在の状態へ反映しない
             // (反映すると、次の Ctrl+S が別プロジェクトの内容で元ファイルを上書きしてしまう)
             if (session !== sessionRef.current) {
                 refreshRecentFiles();
-                showToast("Project saved (a different project is now open).", "info");
+                showToast(msg('toast.savedOther'), "info");
                 return;
             }
             // 続けて別の保存先へ保存した場合、完了の順序が入れ替わっても、新しい保存の結果を優先する
             if (seq < appliedSaveRef.current) {
                 refreshRecentFiles();
-                showToast("Project saved.", "info");
+                showToast(msg('toast.savedEarlier'), "info");
                 return;
             }
             appliedSaveRef.current = seq;
@@ -557,10 +584,10 @@ export const App = () => {
             setCurrentPath(savedPath);
             bumpHist();
             refreshRecentFiles();
-            showToast("Project saved successfully!", "success");
+            showToast(msg('toast.saved'), "success");
         }).catch(err => {
             if (err && err.toString().includes("cancel")) return;
-            showToast('Error saving project: ' + (err.message || err), "error");
+            showToast(msg('err.saveProject', { e: errorDetail(err) }), "error");
         }).finally(() => pendingSavesRef.current.delete(op));
     };
 
@@ -574,7 +601,7 @@ export const App = () => {
 
     const resetProject = () => {
         if (!confirmDiscard()) return;
-        const name = window.prompt('Enter new project name:', 'New Project');
+        const name = window.prompt(say('ask.projectName'), 'New Project');
         if (name === null) return;
         const newZoneId = 'z-' + generateUUID();
         sessionRef.current++;
@@ -603,12 +630,11 @@ export const App = () => {
         const { saved, failed } = await saveSpeakers(items, Backend.SaveSpeaker);
         if (saved.length) {
             updateLibrary(lib => upsertSpeakers(lib, saved));
-            showToast(saved.length === 1 ? `Speaker "${saved[0].Model}" saved to library.` : `${saved.length} speakers saved to library.`, "success");
+            showToast(saved.length === 1 ? msg('toast.speakerSaved', { name: saved[0].Model }) : msg('toast.speakersSaved', { n: saved.length }), "success");
         }
         if (failed.length) {
             failed.forEach(f => console.error("Failed to save speaker file:", f.spk.Model, f.error));
-            const names = failed.slice(0, 3).map(f => `"${f.spk.Model}"`).join(', ') + (failed.length > 3 ? `, +${failed.length - 3} more` : '');
-            showToast(`Failed to save ${names}: ${failed[0].error?.message || failed[0].error}`, "error");
+            showToast(msg('err.saveSpeakers', { names: shortList(failed.map(f => `"${f.spk.Model}"`), 3), e: errorDetail(failed[0].error) }), "error");
         }
         return failed.length === 0;
     });
@@ -618,7 +644,7 @@ export const App = () => {
             await Backend.RenameSpeaker(oldModel, spk);
         } catch (err) {
             console.error("Failed to rename speaker:", err);
-            showToast(`Failed to rename "${oldModel}": ` + (err.message || err), "error");
+            showToast(msg('err.renameSpeaker', { name: oldModel, e: errorDetail(err) }), "error");
             return false;
         }
         // 配置済みのスピーカーと、元に戻す履歴の中の機種名も付け替える(古い名前のままだと、仕様が見つからず図から消える)
@@ -628,7 +654,7 @@ export const App = () => {
         updateLibrary(lib => renameInLibrary(lib, oldModel, spk));
         setSelModel(cur => cur === oldModel ? spk.Model : cur);
         bumpHist();
-        showToast(`Speaker "${oldModel}" renamed to "${spk.Model}".`, "success");
+        showToast(msg('toast.renamed', { from: oldModel, to: spk.Model }), "success");
         return true;
     });
 
@@ -637,11 +663,11 @@ export const App = () => {
             await Backend.DeleteSpeaker(model);
         } catch (err) {
             console.error("Failed to delete speaker file:", err);
-            showToast("Failed to delete speaker: " + (err.message || err), "error");
+            showToast(msg('err.deleteSpeaker', { e: errorDetail(err) }), "error");
             return false;
         }
         updateLibrary(lib => removeFromLibrary(lib, model));
-        showToast(`Speaker "${model}" deleted from library.`, "success");
+        showToast(msg('toast.deleted', { name: model }), "success");
         return true;
     });
 
@@ -652,14 +678,14 @@ export const App = () => {
             // Reload speaker library
             runLibraryOp(async () => {
                 applyLocalLibrary((await Backend.GetLibrary()) || []);
-                showToast("Speakers folder changed successfully.", "success");
+                showToast(msg('toast.folderChanged'), "success");
             }).catch(err => {
                 console.error("Failed to reload library:", err);
-                showToast("Failed to reload library: " + (err.message || err), "error");
+                showToast(msg('err.reloadLibrary', { e: errorDetail(err) }), "error");
             });
         }).catch(err => {
             if (err && err.toString().includes("cancel")) return;
-            showToast('Failed to select speakers folder: ' + (err.message || err), "error");
+            showToast(msg('err.selectFolder', { e: errorDetail(err) }), "error");
         });
     };
 
@@ -679,7 +705,7 @@ export const App = () => {
                     const parsed = JSON.parse(ev.target.result);
                     if (parsed.projectName && parsed.zones) {
                         // It's a project file! Load it.
-                        const confirmLoad = window.confirm(`Do you want to load project "${parsed.projectName}"?`);
+                        const confirmLoad = window.confirm(say('ask.loadProject', { name: parsed.projectName }));
                         if (!confirmLoad) return;
                         if (!confirmDiscard()) return;
                         
@@ -688,21 +714,21 @@ export const App = () => {
                         openProject(parsed, '');
                     } else if (parsed.Model && parsed.Sensitivity) {
                         // It's a speaker model! Import it.
-                        const confirmImport = window.confirm(`Do you want to import speaker "${parsed.Model}" to library?`);
+                        const confirmImport = window.confirm(say('ask.importSpeaker', { name: parsed.Model }));
                         if (!confirmImport) return;
 
                         handleSaveSpeakers([parsed]);
                     } else {
-                        showToast("Invalid JSON format. Not a project or speaker specification.", "error");
+                        showToast(msg('err.unknownJson'), "error");
                     }
                 } catch (err) {
-                    showToast("Failed to parse JSON file: " + err.message, "error");
+                    showToast(msg('err.parseJson', { e: errorDetail(err) }), "error");
                 }
             };
             reader.readAsText(file);
         } else if (ext === 'csv') {
             // Forward to CSV import
-            const confirmCSV = window.confirm(`Do you want to import speaker library from "${file.name}"?`);
+            const confirmCSV = window.confirm(say('ask.importCsv', { file: file.name }));
             if (!confirmCSV) return;
             
             const reader = new FileReader();
@@ -711,7 +737,7 @@ export const App = () => {
                     const newLib = parseSpeakersCSV(ev.target.result);
                     if (newLib.length) handleSaveSpeakers(newLib);
                 } catch (err) {
-                    showToast("Failed to parse CSV file: " + err.message, "error");
+                    showToast(msg('err.parseCsv', { e: errorDetail(err) }), "error");
                 }
             };
             reader.readAsText(file);
@@ -742,15 +768,15 @@ export const App = () => {
     },
         // Print layout
         h('div', { className: 'print-only' },
-            h('h1', { style: { textAlign: 'center', marginBottom: '30px', borderBottom: '2px solid var(--print-rule)', paddingBottom: '10px' } }, project.projectName || 'Design Report'),
+            h('h1', { style: { textAlign: 'center', marginBottom: '30px', borderBottom: '2px solid var(--print-rule)', paddingBottom: '10px' } }, project.projectName || t('report.title')),
             h('div', { style: { display: 'flex', justifyContent: 'flex-start', marginBottom: '30px' } },
-                h('div', null, h('b', null, 'Date: '), new Date().toLocaleDateString()),
-                currentPath && h('div', { style: { marginLeft: '30px' } }, h('b', null, 'File: '), currentPath.split(/[\\/]/).pop())
+                h('div', null, h('b', null, t('report.date')), new Date().toLocaleDateString(dateLocale(lang, navigator.languages))),
+                currentPath && h('div', { style: { marginLeft: '30px' } }, h('b', null, t('report.file')), currentPath.split(/[\\/]/).pop())
             ),
-            h('h2', { style: { fontSize: '1.2rem', marginBottom: '10px' } }, 'Equipment Summary'),
+            h('h2', { style: { fontSize: '1.2rem', marginBottom: '10px' } }, t('report.equipment')),
             h('table', { style: { width: '100%', borderCollapse: 'collapse', marginBottom: '30px' } },
                 h('thead', null, h('tr', null, 
-                    ['Model', 'Qty', 'Sensitivity', 'Setting (W)'].map(t => h('th', { style: { border: '1px solid var(--print-rule)', padding: '8px', textAlign: 'left', backgroundColor: 'var(--print-table-head)' } }, t))
+                    ['report.model', 'report.qty', 'report.sensitivity', 'report.setting'].map(key => h('th', { key, style: { border: '1px solid var(--print-rule)', padding: '8px', textAlign: 'left', backgroundColor: 'var(--print-table-head)' } }, t(key)))
                 )),
                 h('tbody', null, Object.values(project.speakers.reduce((acc, s) => {
                     const m = project.library.find(l => l.Model === s.model);
@@ -774,32 +800,32 @@ export const App = () => {
                     h('td', { style: { border: '1px solid var(--print-rule)', padding: '8px' } }, item.tap)
                 )))
             ),
-            h('div', { style: { marginTop: '30px', marginBottom: '10px' } }, h('b', null, 'Acoustic Heatmap'))
+            h('div', { style: { marginTop: '30px', marginBottom: '10px' } }, h('b', null, t('report.heatmap')))
         ),
         
         // Desktop Layout Header
         h('header', { className: 'app-header no-print' },
-            h('h1', null, 'CeilingSpeakerCalculator ', h('span', { className: 'version-badge' }, 'v1.1.0 Desktop'),
-                dirty && h('span', { className: 'unsaved-badge', title: 'You have unsaved changes' }, '● Unsaved')),
+            h('h1', null, h('span', { className: 'app-title' }, 'CeilingSpeakerCalculator'), h('span', { className: 'version-badge' }, 'v1.1.0 Desktop'),
+                dirty && h('span', { className: 'unsaved-badge', title: t('app.unsavedTitle') }, t('app.unsaved'))),
             h('div', { className: 'header-actions' },
                 h('div', { className: 'interaction-toggle' },
-                    h('button', { className: interactionMode === 'select' ? 'active' : '', onClick: () => setInteractionMode('select'), title: 'Select/Drag' }, Icon('mouse')),
-                    h('button', { className: interactionMode === 'calibrate' ? 'active' : '', onClick: () => setInteractionMode('calibrate'), title: 'Calibrate Scale' }, Icon('ruler')),
-                    h('button', { onClick: () => setCenterToken(t => t + 1), title: 'Center View' }, Icon('maximize'))
+                    h('button', { className: interactionMode === 'select' ? 'active' : '', onClick: () => setInteractionMode('select'), title: t('app.select') }, Icon('mouse')),
+                    h('button', { className: interactionMode === 'calibrate' ? 'active' : '', onClick: () => setInteractionMode('calibrate'), title: t('app.calibrate') }, Icon('ruler')),
+                    h('button', { onClick: () => setCenterToken(t => t + 1), title: t('app.center') }, Icon('maximize'))
                 ),
                 h('div', { className: 'interaction-toggle' },
-                    h('button', { onClick: doUndo, disabled: !canUndo(histRef.current), title: 'Undo (Ctrl+Z)' }, '↶'),
-                    h('button', { onClick: doRedo, disabled: !canRedo(histRef.current), title: 'Redo (Ctrl+Y)' }, '↷')
+                    h('button', { onClick: doUndo, disabled: !canUndo(histRef.current), title: t('app.undo') }, '↶'),
+                    h('button', { onClick: doRedo, disabled: !canRedo(histRef.current), title: t('app.redo') }, '↷')
                 ),
                 h('div', { className: 'divider' }),
-                h('button', { className: 'btn-secondary', onClick: resetProject, title: 'New Project' }, Icon('plus'), ' New'),
-                h('button', { className: 'btn-secondary', onClick: saveProjectDirect, title: 'Save (Ctrl+S)' }, Icon('save'), currentPath ? ' Save' : ' Save...'),
-                h('button', { className: 'btn-secondary', onClick: saveProjectAs, title: 'Save As...' }, 'Save As...'),
-                h('button', { className: 'btn-secondary', onClick: () => loadProject(''), title: 'Load File' }, 'Load'),
-                h('button', { className: 'btn-primary', onClick: handlePrint }, 'Report'),
+                h('button', { className: 'btn-secondary', onClick: resetProject, title: t('app.newTitle') }, Icon('plus'), ' ', t('app.new')),
+                h('button', { className: 'btn-secondary', onClick: saveProjectDirect, title: t('app.saveTitle') }, Icon('save'), ' ', t(currentPath ? 'app.save' : 'app.saveEllipsis')),
+                h('button', { className: 'btn-secondary', onClick: saveProjectAs, title: t('app.saveAs') }, t('app.saveAs')),
+                h('button', { className: 'btn-secondary', onClick: () => loadProject(''), title: t('app.loadTitle') }, t('app.load')),
+                h('button', { className: 'btn-primary', onClick: handlePrint }, t('app.report')),
                 h('div', { style: { display: 'flex', gap: '4px' } },
-                    h('button', { className: 'btn-primary btn-accent', onClick: selectBlueprintFile }, 'Blueprint'),
-                    project.blueprintUrl && h('button', { className: 'btn-primary btn-danger', title: 'Remove blueprint', onClick: () => updProj({ blueprintUrl: null }) }, '×')
+                    h('button', { className: 'btn-primary btn-accent', onClick: selectBlueprintFile }, t('app.blueprint')),
+                    project.blueprintUrl && h('button', { className: 'btn-primary btn-danger', title: t('app.removeBlueprint'), onClick: () => updProj({ blueprintUrl: null }) }, '×')
                 )
             )
         ),
@@ -807,18 +833,19 @@ export const App = () => {
         h('main', { className: 'app-main' },
             h('aside', { className: 'app-sidebar no-print' },
                 h('div', { className: 'sidebar-tabs' },
-                    h('button', { className: tab === 'room' ? 'active' : '', onClick: () => setTab('room') }, Icon('settings')),
-                    h('button', { className: tab === 'library' ? 'active' : '', onClick: () => setTab('library') }, Icon('speaker'))
+                    h('button', { className: tab === 'room' ? 'active' : '', onClick: () => setTab('room'), title: t('app.tabRoom') }, Icon('settings')),
+                    h('button', { className: tab === 'library' ? 'active' : '', onClick: () => setTab('library'), title: t('app.tabLibrary') }, Icon('speaker')),
+                    h('button', { className: 'lang-switch', onClick: switchLang, title: t('app.switchLangTitle') }, t('app.switchLang'))
                 ),
                 h('div', { className: 'sidebar-content' },
-                    tab === 'room' ? h(RoomPanel, { project, updProj, updZone, addZone, deleteZone, actZone, setActZone, disp, setDisp, selSpk, setSelSpk, library: project.library, probeValue, selModel, onAutoLayout: runAutoLayout, onClearAutoLayout: clearAutoLayout, autoCountFor }) : h(LibraryPanel, { selModel, setSelModel, library: project.library, onSaveSpeakers: handleSaveSpeakers, onRenameSpeaker: handleRenameSpeaker, onDeleteSpeaker: handleDeleteSpeaker, wailsMode: true, onOpenFolder: () => Backend.OpenSpeakersFolder().catch(err => console.error("Failed to open speakers folder:", err)), onSelectFolder: handleSelectFolder })
+                    tab === 'room' ? h(RoomPanel, { t, project, updProj, updZone, addZone, deleteZone, actZone, setActZone, disp, setDisp, selSpk, setSelSpk, library: project.library, probeValue, selModel, onAutoLayout: runAutoLayout, onClearAutoLayout: clearAutoLayout, autoCountFor }) : h(LibraryPanel, { t, selModel, setSelModel, library: project.library, onSaveSpeakers: handleSaveSpeakers, onRenameSpeaker: handleRenameSpeaker, onDeleteSpeaker: handleDeleteSpeaker, wailsMode: true, onOpenFolder: () => Backend.OpenSpeakersFolder().catch(err => console.error("Failed to open speakers folder:", err)), onSelectFolder: handleSelectFolder })
                 )
             ),
             h('section', { className: 'app-canvas-container' },
                 // Startup project selection list
                 !currentPath && project.speakers.length === 0 && recentFiles.length > 0 && h('div', { className: 'startup-pane' },
                     h('div', { className: 'recent-list' },
-                        h('h3', null, 'Recent Projects'),
+                        h('h3', null, t('app.recent')),
                         recentFiles.map(path => h('div', { 
                             key: path, 
                             className: 'recent-item',
@@ -831,16 +858,16 @@ export const App = () => {
                 ),
                 h('div', { className: 'probe-info' + (showProbePopup ? '' : ' hidden') },
                     h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' } },
-                        h('b', { style: { fontSize: '0.9rem', color: 'var(--accent-color)' } }, 'Listener Point'),
+                        h('b', { style: { fontSize: '0.9rem', color: 'var(--accent-color)' } }, t('probe.title')),
                         h('button', { style: { background: 'none', border: 'none', color: 'var(--probe-close)', opacity: 0.5, cursor: 'pointer', fontSize: '1.2rem' }, onClick: () => setShowProbePopup(false) }, '×')
                     ),
                     h('div', { style: { display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 12px' } },
-                        h('span', { style: { opacity: 0.7 } }, 'SPL:'), h('span', { style: { color: 'var(--probe-spl)', fontWeight: 'bold' } }, probeValue.spl, ' dB'),
-                        h('span', { style: { opacity: 0.7 } }, 'SNR:'), h('span', { style: { color: 'var(--probe-snr)', fontWeight: 'bold' } }, probeValue.snr, ' dB'),
+                        h('span', { style: { opacity: 0.7 } }, 'SPL:'), h('span', { style: { color: 'var(--probe-spl)', fontWeight: 'bold' } }, probeValue.spl === null ? t('probe.noLevel') : probeValue.spl + ' dB'),
+                        h('span', { style: { opacity: 0.7 } }, 'SNR:'), h('span', { style: { color: 'var(--probe-snr)', fontWeight: 'bold' } }, probeValue.snr === null ? t('probe.noLevel') : probeValue.snr + ' dB'),
                         h('span', { style: { opacity: 0.7, gridColumn: '1 / -1', height: '1px', background: 'var(--probe-divider)', margin: '4px 0' } }),
-                        h('span', { style: { opacity: 0.7 } }, 'Fidelity:'), h('span', { style: { color: probeValue.fidColor, fontWeight: 'bold' } }, probeValue.fidelity),
-                        h('span', { style: { opacity: 0.7 } }, 'Response:'), h('span', { style: { fontWeight: 'bold' } }, `${probeValue.sysResMin} - ${probeValue.effResponseMax >= 1000 ? (probeValue.effResponseMax/1000).toFixed(1) + 'k' : probeValue.effResponseMax}Hz`),
-                        h('span', { style: { opacity: 0.7 } }, 'Range:'), h('span', { style: { opacity: 0.8, fontSize: '0.8rem' } }, `${probeValue.sysRanMin} - ${probeValue.effRangeMax >= 1000 ? (probeValue.effRangeMax/1000).toFixed(1) + 'k' : probeValue.effRangeMax}Hz`)
+                        h('span', { style: { opacity: 0.7 } }, t('probe.fidelity')), h('span', { style: { color: probeValue.fidColor, fontWeight: 'bold' } }, t(probeValue.fidelity)),
+                        h('span', { style: { opacity: 0.7 } }, t('probe.response')), h('span', { style: { fontWeight: 'bold' } }, `${probeValue.sysResMin} - ${probeValue.effResponseMax >= 1000 ? (probeValue.effResponseMax/1000).toFixed(1) + 'k' : probeValue.effResponseMax}Hz`),
+                        h('span', { style: { opacity: 0.7 } }, t('probe.range')), h('span', { style: { opacity: 0.8, fontSize: '0.8rem' } }, `${probeValue.sysRanMin} - ${probeValue.effRangeMax >= 1000 ? (probeValue.effRangeMax/1000).toFixed(1) + 'k' : probeValue.effRangeMax}Hz`)
                     )
                 ),
                 h('div', { className: 'heatmap-legend no-print' },
@@ -862,14 +889,14 @@ export const App = () => {
                     )
                 ),
                 project.showHeatmap && heat.coarsened && h('div', { className: 'heatmap-note' },
-                    `Heatmap grid: ${heat.step < 10 ? Math.round(heat.step * 100) + ' cm' : Math.round(heat.step) + ' m'} (coarser than the setting because the area is large)`),
-                h(Canvas, { project: canvasProject, onEditStart: beginEdit, onEditEnd: endEdit, updProj, updZone, interactionMode, addSpk, actZone, setActZone, selSpk, setSelSpk, selVertex, setSelVertex, disp, library: project.library, isPrinting, centerToken, dragEpochRef, heatStep: heat.step, onProbeClick: toggleProbePopup })
+                    t('canvas.coarseGrid', { size: heat.step < 10 ? Math.round(heat.step * 100) + ' cm' : Math.round(heat.step) + ' m' })),
+                h(Canvas, { t, project: canvasProject, onEditStart: beginEdit, onEditEnd: endEdit, updProj, updZone, interactionMode, addSpk, actZone, setActZone, selSpk, setSelSpk, selVertex, setSelVertex, disp, library: project.library, isPrinting, centerToken, dragEpochRef, heatStep: heat.step, onProbeClick: toggleProbePopup })
             )
         ),
 
         // Toast Container
         h('div', { className: 'toast-container no-print' },
-            toasts.map(t => h('div', { key: t.id, className: `toast toast-${t.type}` }, t.message))
+            toasts.map(toast => h('div', { key: toast.id, className: `toast toast-${toast.type}` }, render(lang, toast.message)))
         )
     );
 };

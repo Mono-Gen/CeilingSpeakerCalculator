@@ -5,21 +5,21 @@ import { isAutoLayoutModel } from '../utils/autoLayout.js';
 
 const h = React.createElement;
 
-// 配置密度の選択肢。説明は Yamaha CISSCA の定義に基づく(間隔は -6dB 半径 r の倍率)。
+// 配置密度の選択肢。label と desc は文言のキー(文は utils/messages.js)。
 const DENSITY_OPTIONS = [
-    { value: 'x2', label: '2.0x Edge-to-Edge', desc: 'Spacing 4.0 r. Most economical; level varies noticeably (BGM).' },
-    { value: 'x1.4', label: '1.4x Edge-to-Edge', desc: 'Spacing 2.8 r. Fewer speakers than Edge-to-Edge (BGM).' },
-    { value: 'e2e', label: 'Edge-to-Edge', desc: 'Spacing 2.0 r. -6 dB areas of adjacent speakers touch (Yamaha standard).' },
-    { value: 'maxOverlap', label: 'Maximum Overlap', desc: 'Spacing 1.0 r. The -6 dB point meets the adjacent speaker axis; highest level (speech).' }
+    { value: 'x2', label: 'density.x2', desc: 'density.x2Desc' },
+    { value: 'x1.4', label: 'density.x14', desc: 'density.x14Desc' },
+    { value: 'e2e', label: 'density.e2e', desc: 'density.e2eDesc' },
+    { value: 'maxOverlap', label: 'density.max', desc: 'density.maxDesc' }
 ];
 
-export const RoomPanel = ({ project, updProj, updZone, addZone, deleteZone, actZone, setActZone, disp, setDisp, selSpk, setSelSpk, library, probeValue, selModel, onAutoLayout, onClearAutoLayout, autoCountFor }) => {
+export const RoomPanel = ({ t, project, updProj, updZone, addZone, deleteZone, actZone, setActZone, disp, setDisp, selSpk, setSelSpk, library, probeValue, selModel, onAutoLayout, onClearAutoLayout, autoCountFor }) => {
     const [al, setAl] = React.useState({ model: '', mode: 'e2e', pattern: 'square', replaceManual: false });
     const ceilingModels = (library || []).filter(isAutoLayoutModel);
     // 選択中の機種が天井型ならそれを、そうでなければ最初の天井型を既定にする
     const alModel = ceilingModels.some(m => m.Model === al.model) ? al.model
         : (ceilingModels.some(m => m.Model === selModel) ? selModel : (ceilingModels[0]?.Model || ''));
-    const alDesc = DENSITY_OPTIONS.find(o => o.value === al.mode)?.desc || '';
+    const alDesc = DENSITY_OPTIONS.find(o => o.value === al.mode)?.desc;
     const z = project.zones.find(z => z.id === actZone);
     const s = project.speakers.find(s => s.id === selSpk);
     const m = s ? library.find(l => l.Model === s.model) : null;
@@ -28,14 +28,14 @@ export const RoomPanel = ({ project, updProj, updZone, addZone, deleteZone, actZ
 
     return h('div', null,
         h('div', { className: 'settings-group' },
-            h('h3', null, 'Project Information'),
-            h('div', { className: 'input-field' }, h('label', null, 'Project Name'), 
-                h('input', { type: 'text', value: project.projectName || '', onChange: e => updProj({ projectName: e.target.value }), placeholder: 'Enter project name...' })
+            h('h3', null, t('room.projectInfo')),
+            h('div', { className: 'input-field' }, h('label', null, t('room.projectName')), 
+                h('input', { type: 'text', value: project.projectName || '', onChange: e => updProj({ projectName: e.target.value }), placeholder: t('room.projectNameHint') })
             )
         ),
         h('div', { className: 'settings-group' },
-            h('h3', null, 'Simulation Settings'),
-            h('div', { className: 'input-field' }, h('label', null, 'SPL Range (dB)'),
+            h('h3', null, t('room.simulation')),
+            h('div', { className: 'input-field' }, h('label', null, t('room.splRange')),
                 h('div', { style: { display: 'flex', gap: '8px' } },
                     h('input', { 
                         type: 'number', 
@@ -45,7 +45,7 @@ export const RoomPanel = ({ project, updProj, updZone, addZone, deleteZone, actZ
                             updProj({ heatmapRange: { ...project.heatmapRange, min: val } });
                         }, 
                         style: { flex: 1 }, 
-                        placeholder: 'Min' 
+                        placeholder: t('room.min') 
                     }),
                     h('input', { 
                         type: 'number', 
@@ -55,11 +55,11 @@ export const RoomPanel = ({ project, updProj, updZone, addZone, deleteZone, actZ
                             updProj({ heatmapRange: { ...project.heatmapRange, max: val } });
                         }, 
                         style: { flex: 1 }, 
-                        placeholder: 'Max' 
+                        placeholder: t('room.max') 
                     })
                 )
             ),
-            h('div', { className: 'input-field' }, h('label', null, 'SNR Range (dB)'),
+            h('div', { className: 'input-field' }, h('label', null, t('room.snrRange')),
                 h('div', { style: { display: 'flex', gap: '8px' } },
                     h('input', { 
                         type: 'number', 
@@ -69,7 +69,7 @@ export const RoomPanel = ({ project, updProj, updZone, addZone, deleteZone, actZ
                             updProj({ snrRange: { ...project.snrRange, min: val } });
                         }, 
                         style: { flex: 1 }, 
-                        placeholder: 'Min' 
+                        placeholder: t('room.min') 
                     }),
                     h('input', { 
                         type: 'number', 
@@ -79,37 +79,37 @@ export const RoomPanel = ({ project, updProj, updZone, addZone, deleteZone, actZ
                             updProj({ snrRange: { ...project.snrRange, max: val } });
                         }, 
                         style: { flex: 1 }, 
-                        placeholder: 'Max' 
+                        placeholder: t('room.max') 
                     })
                 )
             ),
-            h('div', { className: 'input-field' }, h('label', null, 'Target Frequency'), 
+            h('div', { className: 'input-field' }, h('label', null, t('room.frequency')), 
                 h('select', { value: project.frequency, onChange: e => updProj({ frequency: e.target.value }) },
-                    h('option', { value: 'broadband' }, 'Broadband (Avg)'),
+                    h('option', { value: 'broadband' }, t('room.broadband')),
                     h('option', { value: 'f1k' }, '1 kHz'),
                     h('option', { value: 'f2k' }, '2 kHz'),
-                    h('option', { value: 'f4k' }, '4 kHz (Strict)')
+                    h('option', { value: 'f4k' }, t('room.f4k'))
                 )
             ),
-            h('div', { className: 'input-field' }, h('label', null, 'Display Mode'), 
+            h('div', { className: 'input-field' }, h('label', null, t('room.displayMode')), 
                 h('div', { className: 'toggle-group' },
                     h('button', { className: disp === 'spl' ? 'active' : '', onClick: () => setDisp('spl') }, 'SPL'),
                     h('button', { className: disp === 'snr' ? 'active' : '', onClick: () => setDisp('snr') }, 'SNR')
                 )
             ),
-            h('div', { className: 'input-field' }, h('label', null, 'Show Heatmap'),
+            h('div', { className: 'input-field' }, h('label', null, t('room.showHeatmap')),
                 h('button', { 
                     className: 'btn-secondary ' + (project.showHeatmap ? 'active' : ''), 
                     style: { width: '100%', height: '36px', fontWeight: 'bold' },
                     onClick: () => updProj({ showHeatmap: !project.showHeatmap }) 
                 }, project.showHeatmap ? 'ON' : 'OFF')
             ),
-            h('div', { className: 'input-field' }, h('label', null, 'Ambient Noise (dB)'), h('input', { 
+            h('div', { className: 'input-field' }, h('label', null, t('room.ambientNoise')), h('input', { 
                 type: 'number', 
                 value: (project.ambientNoise === null || project.ambientNoise === undefined) ? '' : project.ambientNoise, 
                 onChange: e => updProj({ ambientNoise: e.target.value === '' ? null : parseFloat(e.target.value) }) 
             })),
-            h('div', { className: 'input-field' }, h('label', null, 'Grid Resolution (cm)'), h('input', { type: 'range', min: 0.1, max: 1, step: 0.05, value: project.gridSize, onChange: e => updProj({ gridSize: parseFloat(e.target.value) }) }))
+            h('div', { className: 'input-field' }, h('label', null, t('room.grid')), h('input', { type: 'range', min: 0.1, max: 1, step: 0.05, value: project.gridSize, onChange: e => updProj({ gridSize: parseFloat(e.target.value) }) }))
         ),
         s && m && (() => {
             const hasHz = !!m.Taps;
@@ -118,11 +118,11 @@ export const RoomPanel = ({ project, updProj, updZone, addZone, deleteZone, actZ
             const activeTap = activeMode === 'low-z' ? m.ProgramPower : s.tap;
 
             return h('div', { className: 'settings-group', style: { border: '2px solid var(--accent-color)', padding: '12px', borderRadius: '12px', marginBottom: '20px' } },
-                h('h3', { style: { color: 'var(--accent-color)', display: 'flex', alignItems: 'center', gap: '8px' } }, Icon('speaker'), 'Selected Speaker'),
+                h('h3', { style: { color: 'var(--accent-color)', display: 'flex', alignItems: 'center', gap: '8px' } }, Icon('speaker'), t('room.selectedSpeaker')),
                 h('div', { style: { fontSize: '0.9rem', fontWeight: 'bold', marginBottom: '12px' } }, s.model),
                 
                 // Connection Mode Selection
-                (hasHz && hasLz) ? h('div', { className: 'input-field' }, h('label', null, 'Connection Mode'),
+                (hasHz && hasLz) ? h('div', { className: 'input-field' }, h('label', null, t('room.connection')),
                     h('div', { className: 'toggle-group' },
                         h('button', { className: activeMode === 'high-z' ? 'active' : '', onClick: () => {
                             const maxTap = Math.max(...m.Taps.split(',').map(Number));
@@ -130,9 +130,9 @@ export const RoomPanel = ({ project, updProj, updZone, addZone, deleteZone, actZ
                         } }, 'High-Z'),
                         h('button', { className: activeMode === 'low-z' ? 'active' : '', onClick: () => updProj({ speakers: project.speakers.map(x => x.id === s.id ? { ...x, mode: 'low-z', tap: m.ProgramPower, lowZPower: null } : x) }) }, 'Low-Z')
                     )
-                ) : h('div', { className: 'input-field' }, h('label', null, 'Connection Mode'), h('div', { style: { fontSize: '0.8rem', opacity: 0.8, padding: '8px' } }, hasHz ? 'High-Impedance Only' : 'Low-Impedance Only')),
+                ) : h('div', { className: 'input-field' }, h('label', null, t('room.connection')), h('div', { style: { fontSize: '0.8rem', opacity: 0.8, padding: '8px' } }, hasHz ? t('room.highOnly') : t('room.lowOnly'))),
 
-                h('div', { className: 'input-field' }, h('label', null, activeMode === 'low-z' ? 'Amplifier Output Power (W)' : 'Tap (W)'), 
+                h('div', { className: 'input-field' }, h('label', null, activeMode === 'low-z' ? t('room.ampPower') : t('room.tap')), 
                     activeMode === 'low-z' ? h('input', {
                         type: 'number',
                         value: (s.lowZPower === null || s.lowZPower === undefined) ? (m.ProgramPower || '') : s.lowZPower,
@@ -142,10 +142,10 @@ export const RoomPanel = ({ project, updProj, updZone, addZone, deleteZone, actZ
                         }
                     }) :
                     h('select', { value: s.tap, onChange: e => updProj({ speakers: project.speakers.map(x => x.id === s.id ? { ...x, tap: parseFloat(e.target.value) } : x) }) },
-                        (m.Taps || '0').toString().split(',').map(t => h('option', { key: t, value: t }, t.trim() + 'W'))
+                        (m.Taps || '0').toString().split(',').map(tap => h('option', { key: tap, value: tap }, tap.trim() + 'W'))
                     )
                 ),
-                h('div', { className: 'input-field' }, h('label', null, 'Mounting Height (cm)'), 
+                h('div', { className: 'input-field' }, h('label', null, t('room.mountHeight')), 
                     h('input', { 
                         type: 'number', 
                         value: (s.z === null || s.z === undefined) ? '' : Math.round(s.z * 100), 
@@ -161,26 +161,26 @@ export const RoomPanel = ({ project, updProj, updZone, addZone, deleteZone, actZ
                         }
                     })
                 ),
-                h('div', { className: 'input-field' }, h('label', null, 'Speaker Status'),
+                h('div', { className: 'input-field' }, h('label', null, t('room.speakerStatus')),
                     h('button', { 
                         className: 'btn-secondary ' + (s.enabled !== false ? 'active' : ''), 
                         style: { width: '100%', height: '36px', fontWeight: 'bold' },
                         onClick: () => updProj({ speakers: project.speakers.map(x => x.id === s.id ? { ...x, enabled: s.enabled === false } : x) }) 
                     }, s.enabled !== false ? 'ON' : 'OFF')
                 ),
-                h('button', { className: 'btn-primary', style: { backgroundColor: 'var(--btn-delete-bg)', color: 'var(--btn-danger-text)', width: '100%', marginTop: '12px' }, onClick: () => { updProj({ speakers: project.speakers.filter(x => x.id !== s.id) }); setSelSpk(null); } }, Icon('trash'), ' Delete Speaker')
+                h('button', { className: 'btn-primary', style: { backgroundColor: 'var(--btn-delete-bg)', color: 'var(--btn-danger-text)', width: '100%', marginTop: '12px' }, onClick: () => { updProj({ speakers: project.speakers.filter(x => x.id !== s.id) }); setSelSpk(null); } }, Icon('trash'), ' ', t('room.deleteSpeaker'))
             );
         })(),
         !s && h('div', { className: 'settings-group' },
-            h('h3', { style: { display: 'flex', justifyContent: 'space-between', cursor: 'pointer' }, onClick: addZone }, 'Zones', Icon('plus')),
+            h('h3', { style: { display: 'flex', justifyContent: 'space-between', cursor: 'pointer' }, onClick: addZone }, t('room.zones'), Icon('plus')),
             project.zones.map(item => h('div', { key: item.id, className: 'zone-item ' + (actZone === item.id ? 'active' : ''), onClick: () => setActZone(item.id) }, item.name))
         ),
         !s && z && h('div', { className: 'settings-group' },
-            h('h3', null, 'Zone Properties'),
-            h('div', { className: 'input-field' }, h('label', null, 'Zone Name'), h('input', { type: 'text', value: z.name, onChange: e => updZone(z.id, { name: e.target.value }) })),
-            h('div', { className: 'input-field' }, h('label', null, 'Bounding Box Width (cm)'), h('div', { style: { padding: '8px 12px', backgroundColor: 'var(--surface-subtle)', borderRadius: '6px', opacity: 0.8 } }, Math.round((bb.maxX - bb.minX) * 100) + ' cm')),
-            h('div', { className: 'input-field' }, h('label', null, 'Bounding Box Depth (cm)'), h('div', { style: { padding: '8px 12px', backgroundColor: 'var(--surface-subtle)', borderRadius: '6px', opacity: 0.8 } }, Math.round((bb.maxY - bb.minY) * 100) + ' cm')),
-            h('div', { className: 'input-field' }, h('label', null, 'Ceiling Height (cm)'), h('input', { 
+            h('h3', null, t('room.zoneProps')),
+            h('div', { className: 'input-field' }, h('label', null, t('room.zoneName')), h('input', { type: 'text', value: z.name, onChange: e => updZone(z.id, { name: e.target.value }) })),
+            h('div', { className: 'input-field' }, h('label', null, t('room.boxWidth')), h('div', { style: { padding: '8px 12px', backgroundColor: 'var(--surface-subtle)', borderRadius: '6px', opacity: 0.8 } }, Math.round((bb.maxX - bb.minX) * 100) + ' cm')),
+            h('div', { className: 'input-field' }, h('label', null, t('room.boxDepth')), h('div', { style: { padding: '8px 12px', backgroundColor: 'var(--surface-subtle)', borderRadius: '6px', opacity: 0.8 } }, Math.round((bb.maxY - bb.minY) * 100) + ' cm')),
+            h('div', { className: 'input-field' }, h('label', null, t('room.ceilingHeight')), h('input', { 
                 type: 'number', 
                 value: (z.height === null || z.height === undefined) ? '' : Math.round(z.height * 100), 
                 onChange: e => {
@@ -188,7 +188,7 @@ export const RoomPanel = ({ project, updProj, updZone, addZone, deleteZone, actZ
                     updZone(z.id, { height: val });
                 }
             })),
-            h('div', { className: 'input-field' }, h('label', null, 'Ear Level (cm)'), h('input', { 
+            h('div', { className: 'input-field' }, h('label', null, t('room.earLevel')), h('input', { 
                 type: 'number', 
                 value: (z.earLevel === null || z.earLevel === undefined) ? '' : Math.round(z.earLevel * 100), 
                 onChange: e => {
@@ -196,31 +196,31 @@ export const RoomPanel = ({ project, updProj, updZone, addZone, deleteZone, actZ
                     updZone(z.id, { earLevel: val });
                 }
             })),
-            project.zones.length > 1 && h('button', { className: 'btn-primary', style: { backgroundColor: 'var(--btn-delete-bg)', color: 'var(--btn-danger-text)', width: '100%', marginTop: '12px' }, onClick: () => deleteZone(z.id) }, Icon('trash'), ' Delete Zone')
+            project.zones.length > 1 && h('button', { className: 'btn-primary', style: { backgroundColor: 'var(--btn-delete-bg)', color: 'var(--btn-danger-text)', width: '100%', marginTop: '12px' }, onClick: () => deleteZone(z.id) }, Icon('trash'), ' ', t('room.deleteZone'))
         ),
         !s && z && h('div', { className: 'settings-group' },
-            h('h3', null, 'Auto Layout'),
+            h('h3', null, t('room.autoLayout')),
             ceilingModels.length === 0
-                ? h('div', { style: { fontSize: '0.8rem', opacity: 0.8 } }, 'Add a ceiling speaker to the library to use auto layout.')
+                ? h('div', { style: { fontSize: '0.8rem', opacity: 0.8 } }, t('room.noCeiling'))
                 : [
-                    h('div', { key: 'm', className: 'input-field' }, h('label', null, 'Speaker Model'),
+                    h('div', { key: 'm', className: 'input-field' }, h('label', null, t('room.speakerModel')),
                         h('select', { value: alModel, onChange: e => setAl({ ...al, model: e.target.value }) },
                             ceilingModels.map(m => h('option', { key: m.Model, value: m.Model }, m.Model)))),
-                    h('div', { key: 'd', className: 'input-field' }, h('label', null, 'Density'),
+                    h('div', { key: 'd', className: 'input-field' }, h('label', null, t('room.density')),
                         h('select', { value: al.mode, onChange: e => setAl({ ...al, mode: e.target.value }) },
-                            DENSITY_OPTIONS.map(o => h('option', { key: o.value, value: o.value }, o.label))),
-                        h('div', { style: { fontSize: '0.7rem', opacity: 0.7, marginTop: '4px', lineHeight: 1.4 } }, alDesc)),
-                    h('div', { key: 'p', className: 'input-field' }, h('label', null, 'Basic Pattern'),
+                            DENSITY_OPTIONS.map(o => h('option', { key: o.value, value: o.value }, t(o.label)))),
+                        h('div', { style: { fontSize: '0.7rem', opacity: 0.7, marginTop: '4px', lineHeight: 1.4 } }, alDesc && t(alDesc))),
+                    h('div', { key: 'p', className: 'input-field' }, h('label', null, t('room.pattern')),
                         h('div', { className: 'toggle-group' },
-                            h('button', { className: al.pattern === 'square' ? 'active' : '', onClick: () => setAl({ ...al, pattern: 'square' }) }, 'Square'),
-                            h('button', { className: al.pattern === 'staggered' ? 'active' : '', onClick: () => setAl({ ...al, pattern: 'staggered' }) }, 'Staggered'))),
+                            h('button', { className: al.pattern === 'square' ? 'active' : '', onClick: () => setAl({ ...al, pattern: 'square' }) }, t('room.square')),
+                            h('button', { className: al.pattern === 'staggered' ? 'active' : '', onClick: () => setAl({ ...al, pattern: 'staggered' }) }, t('room.staggered')))),
                     h('label', { key: 'r', style: { display: 'flex', gap: '8px', alignItems: 'center', fontSize: '0.75rem', margin: '8px 0', cursor: 'pointer' } },
                         h('input', { type: 'checkbox', checked: al.replaceManual, onChange: e => setAl({ ...al, replaceManual: e.target.checked }) }),
-                        'Also replace manually placed speakers in this zone'),
-                    h('button', { key: 'g', className: 'btn-primary', style: { width: '100%', justifyContent: 'center' }, onClick: () => onAutoLayout(z.id, { model: alModel, mode: al.mode, pattern: al.pattern, replaceManual: al.replaceManual }) }, Icon('speaker'), ' Generate Layout')
+                        t('room.replaceManual')),
+                    h('button', { key: 'g', className: 'btn-primary', style: { width: '100%', justifyContent: 'center' }, onClick: () => onAutoLayout(z.id, { model: alModel, mode: al.mode, pattern: al.pattern, replaceManual: al.replaceManual }) }, Icon('speaker'), ' ', t('room.generate'))
                 ],
             // 対象機種がライブラリから無くなっても、残っている自動配置は消せるようにする
-            autoCountFor(z.id) > 0 && h('button', { className: 'btn-secondary', style: { width: '100%', justifyContent: 'center', marginTop: '8px' }, onClick: () => onClearAutoLayout(z.id) }, Icon('trash'), ' Clear Auto Layout (' + autoCountFor(z.id) + ')')
+            autoCountFor(z.id) > 0 && h('button', { className: 'btn-secondary', style: { width: '100%', justifyContent: 'center', marginTop: '8px' }, onClick: () => onClearAutoLayout(z.id) }, Icon('trash'), ' ', t('room.clearAuto', { n: autoCountFor(z.id) }))
         )
     );
 };

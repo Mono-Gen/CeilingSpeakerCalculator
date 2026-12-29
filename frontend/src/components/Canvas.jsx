@@ -7,7 +7,7 @@ import { activeSpeakersIn } from '../utils/heatmapGrid.js';
 
 const h = React.createElement;
 
-export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, actZone, setActZone, selSpk, setSelSpk, selVertex, setSelVertex, disp, library, isPrinting, centerToken, dragEpochRef, heatStep, onProbeClick, onEditStart, onEditEnd }) => {
+export const Canvas = ({ t, project, updProj, updZone, interactionMode, addSpk, actZone, setActZone, selSpk, setSelSpk, selVertex, setSelVertex, disp, library, isPrinting, centerToken, dragEpochRef, heatStep, onProbeClick, onEditStart, onEditEnd }) => {
     const canvasRef = useRef(null);
     const [view, setView] = useState({ x: 100, y: 100 });
     const [drag, setDrag] = useState(null);
@@ -19,6 +19,8 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
         const style = getComputedStyle(document.documentElement);
         return readCanvasColors(name => style.getPropertyValue(name));
     });
+    // 図面の文字も、画面と同じフォント(日本語を含む)で描く
+    const [fontFamily] = useState(() => getComputedStyle(document.body).fontFamily);
 
     // キャンバスの外でマウスボタンを離しても、ドラッグを終了する(戻ってきたとき、押していないのに動かないように)
     useEffect(() => {
@@ -176,7 +178,7 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
 
             // Draw rulers for ALL zones (Adaptive)
             const tickColor = isPrinting ? colors.rulerPrint : (z.id === actZone ? colors.rulerActive : colors.ruler); 
-            ctx.strokeStyle = tickColor; ctx.fillStyle = tickColor; ctx.font = 'bold 10px Inter';
+            ctx.strokeStyle = tickColor; ctx.fillStyle = tickColor; ctx.font = `bold 10px ${fontFamily}`;
             const labelStep = [0.5, 1, 2, 5, 10, 20, 50, 100].find(s => s * scale >= 100) || 100;
             ctx.textAlign = 'center';
             for(let val = 0; val <= bb.maxX - bb.minX + 0.001; val = Math.round((val + labelStep) * 10) / 10) {
@@ -282,7 +284,7 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
             const isLz = !m.Taps || s.mode === 'low-z';
             const pwrLabel = isLz ? m.ProgramPower + 'W' : s.tap + 'W';
             
-            ctx.font = 'bold 10px Inter';
+            ctx.font = `bold 10px ${fontFamily}`;
             ctx.fillStyle = isEnabled ? colors.label : colors.labelDisabled;
             ctx.fillText(s.model + ' (' + pwrLabel + ')', p.x, p.y + (isBox ? 32 : 28));
             
@@ -295,9 +297,9 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
                 const distXY = Math.sqrt(dx * dx + dy * dy);
                 const tilt = Math.atan2(dz, distXY) * 180 / Math.PI;
                 
-                ctx.font = '10px Inter';
+                ctx.font = `10px ${fontFamily}`;
                 ctx.fillStyle = isEnabled ? colors.tilt : colors.labelDisabled; 
-                ctx.fillText('Tilt: ' + Math.round(tilt) + '°', p.x, p.y + 44);
+                ctx.fillText(t('canvas.tilt', { deg: Math.round(tilt) }), p.x, p.y + 44);
             }
             ctx.shadowBlur = 0;
         });
@@ -317,7 +319,7 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
             // Dot at exact center
             ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, Math.PI*2); ctx.fillStyle = colors.outline; ctx.fill();
             
-            ctx.fillStyle = colors.probe; ctx.font = 'bold 11px Inter'; ctx.textAlign = 'left';
+            ctx.fillStyle = colors.probe; ctx.font = `bold 11px ${fontFamily}`; ctx.textAlign = 'left';
             ctx.fillText(pb.name, p.x + 14, p.y + 4);
         });
 
@@ -325,9 +327,9 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
             ctx.beginPath(); ctx.moveTo(drag.sx, drag.sy); ctx.lineTo(mPos.x, mPos.y); 
             ctx.strokeStyle = colors.calibrate; ctx.lineWidth = 3; ctx.setLineDash([10,5]); ctx.stroke(); ctx.setLineDash([]);
             const d = Math.sqrt(Math.pow(mPos.x - drag.sx, 2) + Math.pow(mPos.y - drag.sy, 2));
-            ctx.fillStyle = colors.calibrate; ctx.font = '12px Inter'; ctx.fillText(Math.round(d) + 'px', mPos.x + 10, mPos.y + 10);
+            ctx.fillStyle = colors.calibrate; ctx.font = `12px ${fontFamily}`; ctx.fillText(Math.round(d) + 'px', mPos.x + 10, mPos.y + 10);
         }
-    }, [project.speakers, project.zones, heatStep, project.heatmapRange, project.snrRange, project.frequency, project.ambientNoise, project.showHeatmap, library, img, view, drag, mPos, actZone, selSpk, disp, scale, isPrinting]);
+    }, [project.speakers, project.zones, heatStep, project.heatmapRange, project.snrRange, project.frequency, project.ambientNoise, project.showHeatmap, library, img, view, drag, mPos, actZone, selSpk, disp, scale, isPrinting, t]);
 
     const md = (e) => {
         // マウスを押してから離すまでを 1 つのジェスチャーとして履歴に伝える(ドラッグ全体が元に戻す 1 回分になる)
@@ -467,11 +469,11 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
             if (drag.type === 'cal') {
                 const d = Math.sqrt(Math.pow(mPos.x - drag.sx, 2) + Math.pow(mPos.y - drag.sy, 2));
                 if (d > 10) { 
-                    const cm = parseFloat(prompt('Enter the actual distance of this line (cm):', '100')); 
+                    const cm = parseFloat(prompt(t('canvas.askDistance'), '100')); 
                     if(cm > 0) {
                         const newPPM = (d / project.zoom) / (cm / 100);
                         updProj({ pixelsPerMeter: newPPM }); 
-                        alert('Scale updated: ' + newPPM.toFixed(2) + ' px/m');
+                        alert(t('canvas.scaleUpdated', { n: newPPM.toFixed(2) }));
                     }
                 }
             }
