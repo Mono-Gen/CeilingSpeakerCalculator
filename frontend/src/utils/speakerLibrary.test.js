@@ -1,7 +1,7 @@
 // 実行: frontend ディレクトリで `node --test src/utils/speakerLibrary.test.js`
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { upsertSpeakers, renameInLibrary, removeFromLibrary, renamePlacedModel, saveSpeakers } from './speakerLibrary.js';
+import { upsertSpeakers, renameInLibrary, removeFromLibrary, renamePlacedModel, saveSpeakers, sameSpec, resolveProjectLibrary } from './speakerLibrary.js';
 
 const spk = (Model, Sensitivity = 90) => ({ Model, Sensitivity });
 const names = (lib) => lib.map(m => m.Model);
@@ -50,4 +50,31 @@ test('saveSpeakers: 同じ名前が複数あれば、後のものを1回だけ�
     const written = [];
     await saveSpeakers([spk('A', 80), spk('A', 95)], async (s) => { written.push(s.Sensitivity); });
     assert.deepEqual(written, [95]);
+});
+
+test('sameSpec: 保存で落ちる違い(無い項目と 0・空)は同じ、計算に使う値の違いは別とみなす', () => {
+    const js = { Model: 'A', Sensitivity: 90, Specs: [{ start: 1, end: 2, di: 3, sens: null }] };
+    const go = { Model: 'A', Type: '', FormFactor: '', Sensitivity: 90, MaxPower: 0, ProgramPower: 0, FreqResponse: { min: 0, max: 0 },
+        FreqRange: { min: 0, max: 0 }, Profiles: null, H_Beam: 0, V_Beam: 0, Specs: [{ start: 1, end: 2, di: 3, sens: 0 }], url: '' };
+    assert.equal(sameSpec(js, go), true);
+    assert.equal(sameSpec(go, { ...go, url: 'https://example.com' }), true);
+    for (const diff of [{ Sensitivity: 91 }, { Taps: '30' }, { ProgramPower: 5 }, { Profiles: { f1k: 90 } }, { H_Beam: 90 }, { Specs: [] }, { FreqResponse: { min: 80, max: 0 } }]) {
+        assert.equal(sameSpec(go, { ...go, ...diff }), false, JSON.stringify(diff));
+    }
+});
+
+test('resolve: 使われている機種はプロジェクトの仕様を使い、手元の一覧は変えない', () => {
+    const local = [spk('A', 80), spk('B', 85)];
+    const r = resolveProjectLibrary(local, [spk('A', 95), spk('N', 70)], ['A', 'N']);
+    assert.deepEqual(r.library, [spk('A', 95), spk('B', 85), spk('N', 70)]);
+    assert.deepEqual(r.conflicts, ['A']);
+    assert.deepEqual(names(r.added), ['N']);
+    assert.deepEqual(local, [spk('A', 80), spk('B', 85)]);
+});
+
+test('resolve: 仕様が同じ、または配置されていない機種は、手元のものを使い知らせない', () => {
+    const r = resolveProjectLibrary([spk('A', 80), spk('B', 85)], [spk('A', 80), spk('B', 99)], ['A']);
+    assert.deepEqual(r.library, [spk('A', 80), spk('B', 85)]);
+    assert.deepEqual(r.conflicts, []);
+    assert.deepEqual(r.added, []);
 });

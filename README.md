@@ -49,10 +49,10 @@ go test -v ./...
 ```
 
 ### Run Frontend Tests
-Run the acoustic-engine, project-sanitizer, palette, auto-layout, undo-history and speaker-library unit tests (Node's built-in test runner, no extra dependencies):
+Run the acoustic-engine, project-sanitizer, palette, auto-layout, undo-history, speaker-library and blueprint-path unit tests (Node's built-in test runner, no extra dependencies):
 ```bash
 cd frontend
-node --test src/acoustics.test.js src/utils/projectSanitizer.test.js src/utils/palette.test.js src/utils/autoLayout.test.js src/utils/history.test.js src/utils/speakerLibrary.test.js
+node --test src/acoustics.test.js src/utils/projectSanitizer.test.js src/utils/palette.test.js src/utils/autoLayout.test.js src/utils/history.test.js src/utils/speakerLibrary.test.js src/utils/blueprintPath.test.js
 ```
 
 ### Compile Production Binary

@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -383,6 +384,19 @@ func (a *App) SaveSpeaker(spk Speaker) error {
 	return err
 }
 
+// AddMissingSpeaker は、同じ名前の機種がライブラリに無い場合だけ追加する。既にあれば何もしない。
+// プロジェクトに入っている仕様で、利用者のライブラリを書き換えないために使う。
+func (a *App) AddMissingSpeaker(spk Speaker) error {
+	a.libraryMu.Lock()
+	defer a.libraryMu.Unlock()
+	existing, err := findSpeakerFiles(a.getSpeakersDir(), spk.Model)
+	if err != nil || len(existing) > 0 {
+		return err
+	}
+	_, err = a.saveSpeakerLocked(spk)
+	return err
+}
+
 // saveSpeakerLocked は SaveSpeaker の本体。書き込んだファイルのパスを返す。libraryMu を取得してから呼ぶこと。
 func (a *App) saveSpeakerLocked(spk Speaker) (string, error) {
 	if strings.TrimSpace(spk.Model) == "" {
@@ -589,9 +603,17 @@ func publishNew(path string, r io.Reader, perm os.FileMode) (bool, error) {
 	return true, nil
 }
 
+// SaveResult は SaveProject の結果。Path が空なら、保存先の選択がキャンセルされた。
+type SaveResult struct {
+	Path         string `json:"path"`
+	BlueprintURL string `json:"blueprintUrl"` // 実際に保存した図面の参照
+	Warning      string `json:"warning"`      // 保存はできたが、利用者に知らせること(図面をコピーできなかったなど)
+}
+
 // SaveProject writes project data to specified path or prompts dialog if path is empty.
-// Automatically copies absolute blueprint paths to the project directory and translates them to relative.
-func (a *App) SaveProject(path string, data string) (string, error) {
+// Automatically copies blueprints to the project directory and translates them to relative.
+// sourcePath は、今開いているプロジェクトファイルの場所(未保存なら空)。相対パスの図面を探す基準に使う。
+func (a *App) SaveProject(path string, data string, sourcePath string) (SaveResult, error) {
 	targetPath := path
 
 	if targetPath == "" {
@@ -604,38 +626,84 @@ func (a *App) SaveProject(path string, data string) (string, error) {
 			},
 		})
 		if err != nil || selected == "" {
-			return "", err
+			return SaveResult{}, err
 		}
 		targetPath = selected
 	}
+	result := SaveResult{Path: targetPath}
 
-	// Automatic relative blueprint file copying
 	var proj map[string]interface{}
 	if err := json.Unmarshal([]byte(data), &proj); err == nil {
-		if blueprintUrl, ok := proj["blueprintUrl"].(string); ok && blueprintUrl != "" {
-			isAbs := filepath.IsAbs(blueprintUrl) || strings.HasPrefix(blueprintUrl, "/") || strings.Contains(blueprintUrl, ":")
-			if isAbs && !strings.HasPrefix(blueprintUrl, "data:") {
-				relName, err := a.CopyBlueprint(targetPath, blueprintUrl)
-				if err == nil {
-					proj["blueprintUrl"] = relName
-					newData, err := json.MarshalIndent(proj, "", "  ")
-					if err == nil {
-						data = string(newData)
-					}
+		if ref, ok := proj["blueprintUrl"].(string); ok && ref != "" {
+			newRef, err := a.placeBlueprint(targetPath, sourcePath, ref)
+			if err != nil {
+				// 図面のためにプロジェクトの保存まで止めない。保存した上で知らせる
+				log.Printf("Warning: failed to copy blueprint %s: %v", ref, err)
+				result.Warning = "The blueprint image could not be copied to the project folder: " + err.Error()
+			}
+			result.BlueprintURL = newRef
+			if newRef != ref {
+				proj["blueprintUrl"] = newRef
+				newData, err := json.MarshalIndent(proj, "", "  ")
+				if err != nil {
+					return SaveResult{}, err
 				}
+				data = string(newData)
 			}
 		}
 	}
 
-	err := writeFileAtomic(targetPath, []byte(data), 0644)
-	if err != nil {
-		return "", err
+	if err := writeFileAtomic(targetPath, []byte(data), 0644); err != nil {
+		return SaveResult{}, err
 	}
 
 	if err := a.AddRecentFile(targetPath); err != nil {
 		log.Printf("Warning: failed to add project to recent files %s: %v", targetPath, err)
 	}
-	return targetPath, nil
+	return result, nil
+}
+
+// placeBlueprint は、targetPath のプロジェクトから図面 ref を開けるようにし、保存すべき参照を返す。
+// 失敗した場合も、エラーと一緒に、元の画像を指す(このPCでは開ける)参照を返す。
+func (a *App) placeBlueprint(targetPath, sourcePath, ref string) (string, error) {
+	if strings.HasPrefix(ref, "data:") {
+		return ref, nil
+	}
+	full := ref
+	if !isAbsoluteRef(ref) {
+		if sourcePath == "" {
+			// 元の場所が分からない(ドラッグ&ドロップで開いたなど)。保存先の隣にあれば、そのまま使える
+			if _, err := os.Stat(filepath.Join(filepath.Dir(targetPath), ref)); err != nil {
+				return ref, err
+			}
+			return ref, nil
+		}
+		if sameDir(filepath.Dir(sourcePath), filepath.Dir(targetPath)) {
+			return ref, nil
+		}
+		abs, err := filepath.Abs(filepath.Join(filepath.Dir(sourcePath), ref))
+		if err != nil {
+			return ref, err
+		}
+		full = abs
+	}
+	name, err := a.CopyBlueprint(targetPath, full)
+	if err != nil {
+		return full, err
+	}
+	return name, nil
+}
+
+// isAbsoluteRef は、図面の参照が絶対パス(または data: などの URL)かを判定する。画面側の判定と揃える。
+func isAbsoluteRef(ref string) bool {
+	return filepath.IsAbs(ref) || strings.HasPrefix(ref, "/") || strings.HasPrefix(ref, `\`) || strings.Contains(ref, ":")
+}
+
+// sameDir は、書き方の違い(大文字小文字、短い名前など)によらず、同じフォルダかを判定する。
+func sameDir(a, b string) bool {
+	ia, errA := os.Stat(a)
+	ib, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(ia, ib)
 }
 
 // LoadProject reads project data from specified path or prompts dialog if path is empty
@@ -781,14 +849,14 @@ func (a *App) CopyBlueprint(projectPath string, srcFullPath string) (string, err
 
 	projectDir := filepath.Dir(projectPath)
 	ext := filepath.Ext(srcFullPath)
-	base := strings.TrimSuffix(filepath.Base(projectPath), filepath.Ext(projectPath))
+	base := blueprintBase(strings.TrimSuffix(filepath.Base(projectPath), filepath.Ext(projectPath)), ext)
 
 	input, err := os.ReadFile(srcFullPath)
 	if err != nil {
 		return "", err
 	}
 
-	for i := 1; i <= 10000; i++ {
+	for i := 1; i <= maxBlueprintCopies; i++ {
 		destFilename := base + "_blueprint" + ext
 		if i > 1 {
 			destFilename = fmt.Sprintf("%s_blueprint_%d%s", base, i, ext)
@@ -808,6 +876,26 @@ func (a *App) CopyBlueprint(projectPath string, srcFullPath string) (string, err
 		}
 	}
 	return "", errors.New("cannot copy blueprint: no free filename")
+}
+
+// 図面のコピーに付ける連番の上限
+const maxBlueprintCopies = 10000
+
+// blueprintBase は、連番と拡張子を付けてもファイル名の上限を超えないよう、プロジェクト名を切り詰める。
+// 上限は Windows が255文字、Linux などが255バイト。どちらにも収まるようバイト数で数え、文字の途中では切らない。
+func blueprintBase(base, ext string) string {
+	limit := 255 - len(fmt.Sprintf("_blueprint_%d", maxBlueprintCopies)) - len(ext)
+	if len(base) <= limit {
+		return base
+	}
+	end := 0
+	for i, r := range base {
+		if i+utf8.RuneLen(r) > limit {
+			break
+		}
+		end = i + utf8.RuneLen(r)
+	}
+	return base[:end]
 }
 
 // createExclusive は path が無い場合だけ作成する。既にあれば何もせず false を返す。
@@ -837,9 +925,7 @@ func (a *App) LoadBlueprint(projectPath string, relativePath string) (string, er
 	}
 
 	var fullPath string
-	isAbs := filepath.IsAbs(relativePath) || strings.HasPrefix(relativePath, "/") || strings.Contains(relativePath, ":")
-	
-	if isAbs {
+	if isAbsoluteRef(relativePath) {
 		fullPath = relativePath
 	} else if projectPath != "" {
 		projectDir := filepath.Dir(projectPath)

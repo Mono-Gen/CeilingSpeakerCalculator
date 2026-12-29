@@ -14,6 +14,22 @@ export namespace main {
 	        this.max = source["max"];
 	    }
 	}
+	export class SaveResult {
+	    path: string;
+	    blueprintUrl: string;
+	    warning: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SaveResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.blueprintUrl = source["blueprintUrl"];
+	        this.warning = source["warning"];
+	    }
+	}
 	export class SpecBand {
 	    start: number;
 	    end: number;

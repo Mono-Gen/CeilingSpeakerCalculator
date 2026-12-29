@@ -166,5 +166,7 @@ Use the "Heatmap Range" input fields on the right panel to customize the color m
 
 ## 7. Saving and Printing Reports
 *   **Save**: Saves your design (room layouts, speaker configurations, and blueprint data) as a **.json file** to your computer.
+*   **Save As...**: Saves to another file. If you choose a different folder, the blueprint image is copied there too. If the image cannot be copied, the project is still saved and a message tells you.
+*   **Speaker specs in a project**: A project file contains the specs of the speakers it uses. If your library has a speaker with the same name but different specs, the project keeps using its own specs, so results match those at the time of saving. Your library is not changed, and a message lists the affected models.
 *   **Load**: Open a saved .json file to resume your project (automatically sanitizes and fills in default values if the file is corrupted or missing essential fields).
 *   **Report**: Click **[Report]** in the upper right. It switches to a clean print view listing all equipment details and the heatmap. You can print it to paper or save it as a PDF.

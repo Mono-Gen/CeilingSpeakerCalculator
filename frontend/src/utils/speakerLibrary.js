@@ -45,3 +45,45 @@ export const saveSpeakers = async (items, save) => {
     }
     return { saved, failed };
 };
+
+const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const str = (v) => (v === null || v === undefined ? '' : String(v));
+
+// 比べるための正規形。Go で保存すると、無い項目は 0 や空になるため、その違いは「同じ」とみなす
+const canonical = (m) => JSON.stringify([
+    str(m.Type), str(m.FormFactor), num(m.Sensitivity), str(m.Taps), num(m.MaxPower), num(m.ProgramPower),
+    num(m.FreqResponse?.min), num(m.FreqResponse?.max), num(m.FreqRange?.min), num(m.FreqRange?.max),
+    Object.keys(m.Profiles || {}).sort().map(k => [k, num(m.Profiles[k])]),
+    num(m.H_Beam), num(m.V_Beam),
+    (m.Specs || []).map(s => [num(s.start), num(s.end), num(s.di), num(s.sens), !!s.isBroadband])
+]);
+
+/** 計算に使う仕様が同じか。製品ページの URL の違いは、計算に影響しないので無視する。 */
+export const sameSpec = (a, b) => canonical(a) === canonical(b);
+
+/**
+ * プロジェクトを開いたときに使う機種の一覧を決める。
+ * プロジェクトで使われている機種は、プロジェクトに入っている仕様を優先する(保存した時と同じ計算結果にするため)。
+ * 手元のライブラリ(localLib)は変えない。
+ * @param {object[]} localLib 手元のライブラリ
+ * @param {object[]} projectSpecs プロジェクトに入っている仕様
+ * @param {string[]} usedModels プロジェクトに配置されている機種名
+ * @returns {{library: object[], added: object[], conflicts: string[]}}
+ *   added: 手元に無い機種 / conflicts: 手元と仕様が違うため、プロジェクト側を使う機種の名前
+ */
+export const resolveProjectLibrary = (localLib, projectSpecs, usedModels) => {
+    const used = new Set(usedModels);
+    const seen = new Set();
+    const overrides = [], added = [], conflicts = [];
+    for (const spec of projectSpecs) {
+        if (seen.has(spec.Model)) continue;
+        seen.add(spec.Model);
+        const local = localLib.find(m => m.Model === spec.Model);
+        if (!local) added.push(spec);
+        else if (used.has(spec.Model) && !sameSpec(local, spec)) {
+            overrides.push(spec);
+            conflicts.push(spec.Model);
+        }
+    }
+    return { library: upsertSpeakers(localLib, [...overrides, ...added]), added, conflicts };
+};

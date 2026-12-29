@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"unicode/utf8"
 )
 
 func setupTestApp(t *testing.T) (*App, string) {
@@ -269,13 +270,13 @@ func TestSaveProjectWithBlueprint(t *testing.T) {
 
 	// Save project (specify the project path)
 	projFilePath := filepath.Join(tmpDir, "myproject.json")
-	savedPath, err := app.SaveProject(projFilePath, string(projJSON))
+	saved, err := app.SaveProject(projFilePath, string(projJSON), "")
 	if err != nil {
 		t.Fatalf("SaveProject failed: %v", err)
 	}
 
-	if savedPath != projFilePath {
-		t.Errorf("expected saved path to be %s, got %s", projFilePath, savedPath)
+	if saved.Path != projFilePath || saved.Warning != "" {
+		t.Errorf("unexpected save result: %+v", saved)
 	}
 
 	// Verify blueprint is copied to project directory
@@ -351,7 +352,7 @@ func TestSaveProjectKeepsPreviousBlueprintCopy(t *testing.T) {
 	save := func(img string) string {
 		t.Helper()
 		in, _ := json.Marshal(map[string]interface{}{"blueprintUrl": img})
-		if _, err := app.SaveProject(projPath, string(in)); err != nil {
+		if _, err := app.SaveProject(projPath, string(in), projPath); err != nil {
 			t.Fatal(err)
 		}
 		out, err := os.ReadFile(projPath)
@@ -559,5 +560,126 @@ func TestRenameSpeakerKeepsOldWhenSaveFails(t *testing.T) {
 		if len(speakerFiles(t, app, "Old")) != 1 {
 			t.Fatalf("old speaker was lost after a failed rename to %.10q", bad)
 		}
+	}
+}
+
+// プロジェクトファイルに書かれた図面の参照を返す
+func savedBlueprint(t *testing.T, projPath string) string {
+	t.Helper()
+	b, err := os.ReadFile(projPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		BlueprintURL string `json:"blueprintUrl"`
+	}
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	return got.BlueprintURL
+}
+
+// 別のフォルダへ「名前を付けて保存」しても、相対パスの図面を保存先から開けること
+func TestSaveProjectAsCopiesRelativeBlueprint(t *testing.T) {
+	app, tmpDir := setupTestApp(t)
+	defer os.RemoveAll(tmpDir)
+	oldDir, newDir := t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(oldDir, "old_blueprint.png"), []byte("floor plan"), 0644)
+	data := `{"blueprintUrl":"old_blueprint.png"}`
+	oldPath := filepath.Join(oldDir, "old.json")
+	newPath := filepath.Join(newDir, "new.json")
+
+	res, err := app.SaveProject(newPath, data, oldPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := savedBlueprint(t, newPath)
+	if filepath.IsAbs(ref) || res.BlueprintURL != ref || res.Warning != "" {
+		t.Errorf("ref = %q, result = %+v", ref, res)
+	}
+	if b, _ := os.ReadFile(filepath.Join(newDir, ref)); string(b) != "floor plan" {
+		t.Errorf("blueprint was not copied next to the new project: %q", b)
+	}
+
+	// 同じフォルダの中での別名保存では、既にある図面をそのまま使い、コピーを増やさない
+	if _, err := app.SaveProject(filepath.Join(oldDir, "second.json"), data, oldPath); err != nil {
+		t.Fatal(err)
+	}
+	if got := savedBlueprint(t, filepath.Join(oldDir, "second.json")); got != "old_blueprint.png" {
+		t.Errorf("same-folder save changed the reference to %q", got)
+	}
+}
+
+// 図面をコピーできなくても、プロジェクトは保存し、警告を返すこと
+func TestSaveProjectWarnsWhenBlueprintIsMissing(t *testing.T) {
+	app, tmpDir := setupTestApp(t)
+	defer os.RemoveAll(tmpDir)
+	oldPath := filepath.Join(t.TempDir(), "old.json")
+	for name, tc := range map[string]struct{ ref, source string }{
+		"absolute":                {filepath.Join(tmpDir, "gone.png"), ""},
+		"relative":                {"gone.png", oldPath},
+		"relative without source": {"gone.png", ""},
+	} {
+		target := filepath.Join(t.TempDir(), "p.json")
+		in, _ := json.Marshal(map[string]interface{}{"projectName": name, "blueprintUrl": tc.ref})
+		res, err := app.SaveProject(target, string(in), tc.source)
+		if err != nil {
+			t.Fatalf("%s: project was not saved: %v", name, err)
+		}
+		if res.Warning == "" {
+			t.Errorf("%s: no warning was returned", name)
+		}
+		if got := savedBlueprint(t, target); got != res.BlueprintURL {
+			t.Errorf("%s: file has %q but result says %q", name, got, res.BlueprintURL)
+		}
+	}
+}
+
+// 長いプロジェクト名でも、差し替えた図面をコピーできること
+func TestCopyBlueprintLongProjectName(t *testing.T) {
+	app, tmpDir := setupTestApp(t)
+	defer os.RemoveAll(tmpDir)
+	for _, base := range []string{strings.Repeat("a", 248), strings.Repeat("図", 80), strings.Repeat("a", 239) + "図図"} {
+		dir := t.TempDir()
+		projPath := filepath.Join(dir, base+".json")
+		if err := os.WriteFile(projPath, []byte("{}"), 0644); err != nil {
+			t.Logf("skipped: the filesystem does not support this name: %v", err)
+			continue
+		}
+		for i := 0; i < 3; i++ {
+			img := filepath.Join(tmpDir, "img.png")
+			os.WriteFile(img, []byte{byte(i)}, 0644)
+			name, err := app.CopyBlueprint(projPath, img)
+			if err != nil {
+				t.Fatalf("copy %d: %v", i, err)
+			}
+			if !utf8.ValidString(name) || len(name) > 255 {
+				t.Errorf("bad filename: %q", name)
+			}
+			if b, _ := os.ReadFile(filepath.Join(dir, name)); len(b) != 1 || b[0] != byte(i) {
+				t.Errorf("copy %d has wrong content %v", i, b)
+			}
+		}
+	}
+}
+
+// プロジェクトに入っている仕様で、ライブラリの同名の機種を書き換えないこと
+func TestAddMissingSpeakerKeepsExisting(t *testing.T) {
+	app, tmpDir := setupTestApp(t)
+	defer os.RemoveAll(tmpDir)
+	if err := app.SaveSpeaker(Speaker{Model: "Mine", Sensitivity: 88}); err != nil {
+		t.Fatal(err)
+	}
+	for _, spk := range []Speaker{{Model: "Mine", Sensitivity: 99}, {Model: "Other", Sensitivity: 77}} {
+		if err := app.AddMissingSpeaker(spk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := map[string]float64{}
+	for _, s := range app.GetLibrary() {
+		got[s.Model] = s.Sensitivity
+	}
+	if got["Mine"] != 88 || got["Other"] != 77 {
+		t.Errorf("library = %v, want Mine 88 and Other 77", got)
 	}
 }

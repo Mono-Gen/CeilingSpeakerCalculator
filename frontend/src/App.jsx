@@ -6,7 +6,8 @@ import LibraryPanel from './components/LibraryPanel.jsx';
 import Canvas from './components/Canvas.jsx';
 import * as Backend from '../wailsjs/go/main/App.js';
 import { parseSpeakersCSV } from './utils/csvParser.js';
-import { saveSpeakers, upsertSpeakers, renameInLibrary, removeFromLibrary, renamePlacedModel } from './utils/speakerLibrary.js';
+import { saveSpeakers, upsertSpeakers, renameInLibrary, removeFromLibrary, renamePlacedModel, resolveProjectLibrary } from './utils/speakerLibrary.js';
+import { isAbsoluteRef, rebaseBlueprint } from './utils/blueprintPath.js';
 import { validateAndSanitizeProject } from './utils/projectSanitizer.js';
 import { legendGradient } from './utils/palette.js';
 import { generateLayout, evaluateLayout, computeAutoRadius, mergeAutoLayout } from './utils/autoLayout.js';
@@ -24,7 +25,10 @@ const generateUUID = () => {
 
 export const App = () => {
     // Current opened project file path on desktop
-    const [currentPath, setCurrentPath] = useState('');
+    const [currentPath, setCurrentPathState] = useState('');
+    // 保存の完了時など、画面の更新を待たずに最新の場所を知る必要がある処理のため、Ref も同時に更新する
+    const currentPathRef = useRef('');
+    const setCurrentPath = useCallback((path) => { currentPathRef.current = path; setCurrentPathState(path); }, []);
     const [recentFiles, setRecentFiles] = useState([]);
     
     // Display URL for canvas (always base64/dataurl resolved)
@@ -33,12 +37,12 @@ export const App = () => {
     // Toast Notification System state
     const [toasts, setToasts] = useState([]);
 
-    const showToast = useCallback((message, type = 'info') => {
+    const showToast = useCallback((message, type = 'info', duration = 3000) => {
         const id = generateUUID();
         setToasts(t => [...t, { id, message, type }]);
         setTimeout(() => {
             setToasts(t => t.filter(x => x.id !== id));
-        }, 3000);
+        }, duration);
     }, []);
 
     const initialZoneId = useMemo(() => 'z-' + generateUUID(), []);
@@ -70,8 +74,7 @@ export const App = () => {
     useEffect(() => {
         // Load library from Go
         Backend.GetLibrary().then(lib => {
-            replaceProject({ ...projectRef.current, library: lib || [] });
-            if (lib && lib.length > 0) setSelModel(lib[0].Model);
+            applyLocalLibrary(lib || []);
         }).catch(err => {
             console.error("Failed to load speaker library:", err);
             showToast("Failed to load speaker library: " + (err.message || err), "error");
@@ -102,7 +105,7 @@ export const App = () => {
 
         // 依存が変わった(別プロジェクト/別図面になった)後に届いた古い応答を破棄するための印
         let cancelled = false;
-        const isAbs = url.includes(':') || url.startsWith('/') || url.startsWith('\\');
+        const isAbs = isAbsoluteRef(url);
 
         if (isAbs || currentPath) {
             // Absolute path は直接、Relative path は currentPath 基準で読む
@@ -135,6 +138,9 @@ export const App = () => {
     // 最新のプロジェクト。state の更新は非同期なので、連続した更新や、古いクロージャ(キー入力など)から
     // 呼ばれても最新を参照できるよう、プロジェクトを変更する全ての経路でこの Ref も同時に更新する。
     const projectRef = useRef(project);
+    // 手元のライブラリ(ファイルにある仕様)。project.library は、開いているプロジェクトの仕様を重ねたもの。
+    // 分けて持つことで、あるプロジェクトの仕様が、次に開くプロジェクトへ持ち越されない。
+    const localLibRef = useRef([]);
     // 読込・新規でプロジェクトが切り替わるたびに増やす。完了待ちの保存が古い結果を反映しないための印
     const sessionRef = useRef(0);
     // 保存の通し番号と、最後に結果を反映した保存の番号。続けて「名前を付けて保存」したとき、
@@ -165,13 +171,6 @@ export const App = () => {
     }, [bumpHist, replaceProject]);
     const updProj = useCallback((u) => commit(p => ({ ...p, ...u, _ts: Date.now() })), [commit]);
     const updZone = useCallback((id, u) => commit(p => ({ ...p, zones: p.zones.map(z => z.id === id ? { ...z, ...u } : z), _ts: Date.now() })), [commit]);
-
-    // 履歴にも未保存判定にも影響させない更新(保存直後の図面パスの同期など)。保存基準点も同じ値に揃える。
-    const applySilently = useCallback((u) => {
-        replaceProject({ ...projectRef.current, ...u });
-        savedRef.current = { ...savedRef.current, ...u };
-        bumpHist();
-    }, [bumpHist, replaceProject]);
 
     // 読込・新規などで別のプロジェクトに切り替えたとき: 履歴を捨て、未保存の基準点を取り直す
     const switchProject = useCallback((next) => {
@@ -428,6 +427,41 @@ export const App = () => {
         });
     };
 
+    const warnConflicts = (conflicts) => {
+        if (!conflicts.length) return;
+        const names = conflicts.slice(0, 5).join(', ') + (conflicts.length > 5 ? `, +${conflicts.length - 5} more` : '');
+        showToast(`Using the specs saved in this project for: ${names}. Your library has different specs and was not changed.`, "info", 12000);
+    };
+
+    // 手元のライブラリを読み込んだ(読み直した)とき: 配置済みの機種の仕様は、プロジェクトのものを保つ
+    const applyLocalLibrary = (lib) => {
+        localLibRef.current = lib;
+        const p = projectRef.current;
+        const used = p.speakers.map(s => s.model);
+        const r = resolveProjectLibrary(lib, p.library.filter(m => used.includes(m.Model)), used);
+        replaceProject({ ...p, library: r.library });
+        if (r.library.length > 0) setSelModel(r.library[0].Model);
+        warnConflicts(r.conflicts);
+    };
+
+    // 読み込んだプロジェクトに切り替える(ダイアログ・最近のファイル・ドラッグ&ドロップで共通)。path が空なら未保存として扱う
+    const openProject = (parsed, path) => {
+        const data = validateAndSanitizeProject(parsed);
+        const { library, added, conflicts } = resolveProjectLibrary(localLibRef.current, data.library, data.speakers.map(s => s.model));
+        // 手元に無い機種は、ライブラリにも追加する(ファイルとして既にあれば上書きしない)
+        saveSpeakers(added, Backend.AddMissingSpeaker).then(({ saved, failed }) => {
+            localLibRef.current = upsertSpeakers(localLibRef.current, saved);
+            failed.forEach(f => console.error("Failed to auto-save loaded speaker:", f.spk.Model, f.error));
+            if (failed.length) showToast(`Failed to save ${failed.length} speaker(s) from the project to the library: ${failed[0].error?.message || failed[0].error}`, "error");
+        });
+        sessionRef.current++;
+        switchProject({ ...data, library, _ts: Date.now() });
+        setCurrentPath(path);
+        setActZone(data.zones[0].id);
+        setCenterToken(t => t + 1);
+        warnConflicts(conflicts);
+    };
+
     // Load project via Go dialog
     const loadProject = (path = '') => {
         Backend.LoadProject(path).then(res => {
@@ -435,33 +469,7 @@ export const App = () => {
             // ファイルが選ばれた後で確認する(ダイアログをキャンセルしたときは聞かない)
             if (!confirmDiscard()) return;
             try {
-                const parsed = JSON.parse(res.data);
-                const data = validateAndSanitizeProject(parsed);
-                const userLib = data.library || [];
-                const localLib = [...projectRef.current.library];
-                const addedSpecs = [];
-                userLib.forEach(spk => {
-                    if (!localLib.find(m => m.Model === spk.Model)) {
-                        localLib.push(spk);
-                        addedSpecs.push(spk);
-                    }
-                });
-                
-                if (addedSpecs.length > 0) {
-                    addedSpecs.forEach(spk => {
-                        Backend.SaveSpeaker(spk).catch(err => {
-                            console.error("Failed to auto-save loaded speaker:", err);
-                            showToast("Failed to save speaker to library: " + (err.message || err), "error");
-                        });
-                    });
-                }
-
-                sessionRef.current++;
-                switchProject({ ...data, library: localLib, _ts: Date.now() });
-                setCurrentPath(res.path);
-                setActZone(data.zones[0].id);
-                setSelSpk(null);
-                setCenterToken(t => t + 1);
+                openProject(JSON.parse(res.data), res.path);
                 refreshRecentFiles();
                 showToast("Project loaded successfully.", "success");
             } catch (err) {
@@ -488,11 +496,14 @@ export const App = () => {
         const blueprintAtSave = project.blueprintUrl;
         // 保存要求は順番に実行する。同じファイルへの保存が並行すると、古い内容の書込みが後から完了して上書きし得るため。
         // 前の保存が成功しても失敗しても、次の保存は実行する。
-        const run = () => Backend.SaveProject(path, dataStr);
+        const sourcePath = currentPathRef.current;
+        const run = () => Backend.SaveProject(path, dataStr, sourcePath);
         const saving = saveChainRef.current.then(run, run);
         saveChainRef.current = saving.catch(() => {});
-        saving.then(savedPath => {
+        saving.then(result => {
+            const savedPath = result?.path;
             if (!savedPath) return;
+            if (result.warning) showToast(result.warning, "error", 12000);
             // 保存中に別プロジェクトへ切り替わっていたら、保存先パスなどを現在の状態へ反映しない
             // (反映すると、次の Ctrl+S が別プロジェクトの内容で元ファイルを上書きしてしまう)
             if (session !== sessionRef.current) {
@@ -507,27 +518,21 @@ export const App = () => {
                 return;
             }
             appliedSaveRef.current = seq;
-            setCurrentPath(savedPath);
+            // 保存すると、図面の参照は保存先を基準にした相対パスに変わる。保存した内容・現在の状態・元に戻す履歴の
+            // 全てを新しい参照に揃える(揃えないと、別のフォルダへ保存した後に元に戻したとき、図面を開けない)
+            // 現在の状態と履歴は「今の場所」、保存した内容は「保存を始めた時の場所」を基準にした参照を持つ
+            const rebaseFrom = (oldPath) => (p) => ({ ...p, blueprintUrl: rebaseBlueprint(p.blueprintUrl, {
+                oldPath, sourcePath, newPath: savedPath, before: blueprintAtSave, after: result.blueprintUrl
+            }) });
+            const rebaseCurrent = rebaseFrom(currentPathRef.current);
             // 保存した内容を「未保存の基準点」にする(保存中に行われた編集は、未保存のまま残る)
-            savedRef.current = snapshotOf(project);
+            savedRef.current = rebaseFrom(sourcePath)(snapshotOf(project));
             // 保存をはさんで、連続入力のまとめを区切る(保存時点の状態へ確実に戻れるように)
-            histRef.current = breakCoalescing(histRef.current);
+            histRef.current = mapHistory(breakCoalescing(histRef.current), rebaseCurrent);
+            replaceProject(rebaseCurrent(projectRef.current));
+            setCurrentPath(savedPath);
             bumpHist();
             refreshRecentFiles();
-            Backend.LoadProject(savedPath).then(res => {
-                // 別のプロジェクトへ切り替わった、またはより新しい保存が反映された後の古い応答は捨てる
-                if (session !== sessionRef.current || seq !== appliedSaveRef.current || !res?.data) return;
-                try {
-                    const data = JSON.parse(res.data);
-                    // 保存開始後にユーザーが図面を変更していたら、保存前の値で巻き戻さない
-                    if (projectRef.current.blueprintUrl === blueprintAtSave && data.blueprintUrl !== blueprintAtSave) {
-                        applySilently({ blueprintUrl: data.blueprintUrl });
-                    }
-                } catch (e) {
-                    console.error("Failed to parse loaded project for sync:", e);
-                }
-            }).catch(err => console.error("Failed to sync saved project:", err));
-
             showToast("Project saved successfully!", "success");
         }).catch(err => {
             if (err && err.toString().includes("cancel")) return;
@@ -536,7 +541,7 @@ export const App = () => {
     };
 
     const saveProjectDirect = () => {
-        saveProjectToFile(currentPath);
+        saveProjectToFile(currentPathRef.current);
     };
 
     const saveProjectAs = () => {
@@ -550,7 +555,7 @@ export const App = () => {
         const newZoneId = 'z-' + generateUUID();
         sessionRef.current++;
         switchProject({
-            ...projectRef.current, projectName: name || 'New Project', blueprintUrl: null, frequency: 'broadband', ambientNoise: 40, gridSize: 0.2, showHeatmap: true,
+            ...projectRef.current, library: localLibRef.current, projectName: name || 'New Project', blueprintUrl: null, frequency: 'broadband', ambientNoise: 40, gridSize: 0.2, showHeatmap: true,
             speakers: [], zones: [{ id: newZoneId, name: 'Zone 1', x: 0, y: 0, width: 10, depth: 10, height: 2.7, earLevel: 1.2, vertices: [{x:0, y:0}, {x:10, y:0}, {x:10, y:10}, {x:0, y:10}] }],
             probes: [{ id: 'p1', name: 'Measure', x: 5, y: 5 }], _ts: Date.now()
         });
@@ -564,7 +569,10 @@ export const App = () => {
 
     // Go API Speaker library handlers passed to components
     // いずれも、ファイルへの保存に成功した分だけを画面の一覧へ反映する。完了時点の最新の一覧に重ねる。
-    const updateLibrary = (fn) => replaceProject({ ...projectRef.current, library: fn(projectRef.current.library) });
+    const updateLibrary = (fn) => {
+        localLibRef.current = fn(localLibRef.current);
+        replaceProject({ ...projectRef.current, library: fn(projectRef.current.library) });
+    };
 
     // 1件でも複数件(CSV の取り込み)でも使う。全て保存できたら true
     const handleSaveSpeakers = async (items) => {
@@ -619,8 +627,7 @@ export const App = () => {
             
             // Reload speaker library
             Backend.GetLibrary().then(lib => {
-                replaceProject({ ...projectRef.current, library: lib || [] });
-                if (lib && lib.length > 0) setSelModel(lib[0].Model);
+                applyLocalLibrary(lib || []);
                 showToast("Speakers folder changed successfully.", "success");
             }).catch(err => {
                 console.error("Failed to reload library:", err);
@@ -652,31 +659,9 @@ export const App = () => {
                         if (!confirmLoad) return;
                         if (!confirmDiscard()) return;
                         
-                        const data = validateAndSanitizeProject(parsed);
-                        const userLib = data.library || [];
-                        const mergedLib = [...projectRef.current.library];
-                        const addedSpecs = [];
-                        userLib.forEach(spk => {
-                            if (!mergedLib.find(m => m.Model === spk.Model)) {
-                                mergedLib.push(spk);
-                                addedSpecs.push(spk);
-                            }
-                        });
-                        
-                        if (addedSpecs.length > 0) {
-                            addedSpecs.forEach(spk => {
-                                Backend.SaveSpeaker(spk).catch(err => console.error("Failed to auto-save loaded speaker:", err));
-                            });
-                        }
-
-                        sessionRef.current++;
-                        switchProject({ ...data, library: mergedLib, _ts: Date.now() });
                         // Wails browser sandbox cannot retrieve full path from dropped HTML5 File,
                         // so we treat it as unsaved (no path) for safety, prompting Save As later.
-                        setCurrentPath('');
-                        setActZone(data.zones[0].id);
-                        setSelSpk(null);
-                        setCenterToken(t => t + 1);
+                        openProject(parsed, '');
                     } else if (parsed.Model && parsed.Sensitivity) {
                         // It's a speaker model! Import it.
                         const confirmImport = window.confirm(`Do you want to import speaker "${parsed.Model}" to library?`);
