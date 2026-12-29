@@ -1,7 +1,7 @@
 // 実行: frontend ディレクトリで `node --test src/utils/heatmapGrid.test.js`
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fitHeatmapStep, DRAW_BUDGET } from './heatmapGrid.js';
+import { fitHeatmapStep, DRAW_BUDGET, CELL_OVERHEAD } from './heatmapGrid.js';
 
 const room = (w, d, x = 0, y = 0) => ({ vertices: [{ x, y }, { x: x + w, y }, { x: x + w, y: y + d }, { x, y: y + d }] });
 const spks = (n, x = 1, y = 1) => Array.from({ length: n }, () => ({ x, y }));
@@ -9,7 +9,7 @@ const spks = (n, x = 1, y = 1) => Array.from({ length: n }, () => ({ x, y }));
 const work = (z, n, step) => {
     const xs = z.vertices.map(v => v.x), ys = z.vertices.map(v => v.y);
     const w = Math.max(...xs) - Math.min(...xs), d = Math.max(...ys) - Math.min(...ys);
-    return (Math.floor(w / step) + 1) * (Math.floor(d / step) + 1) * Math.max(1, n) * z.vertices.length;
+    return (Math.floor(w / step) + 1) * (Math.floor(d / step) + 1) * (n * z.vertices.length + CELL_OVERHEAD);
 };
 
 test('普通の広さなら、設定した間隔のまま', () => {
