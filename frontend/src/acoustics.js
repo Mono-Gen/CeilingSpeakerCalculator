@@ -239,12 +239,15 @@ export const Acoustics = {
      */
     getBoundingBox: (vertices) => {
         if (!vertices || vertices.length === 0) return { minX: 0, minY: 0, maxX: 0, maxY: 0 };
-        return {
-            minX: Math.min(...vertices.map(v => v.x)),
-            minY: Math.min(...vertices.map(v => v.y)),
-            maxX: Math.max(...vertices.map(v => v.x)),
-            maxY: Math.max(...vertices.map(v => v.y))
-        };
+        // 頂点を引数に展開すると、数が極端に多いファイルで関数呼び出しの上限を超えるため、順に比べる
+        const bb = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+        for (const v of vertices) {
+            bb.minX = Math.min(bb.minX, v.x);
+            bb.minY = Math.min(bb.minY, v.y);
+            bb.maxX = Math.max(bb.maxX, v.x);
+            bb.maxY = Math.max(bb.maxY, v.y);
+        }
+        return bb;
     },
 
     /**

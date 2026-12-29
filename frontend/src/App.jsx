@@ -7,6 +7,7 @@ import Canvas from './components/Canvas.jsx';
 import * as Backend from '../wailsjs/go/main/App.js';
 import { parseSpeakersCSV } from './utils/csvParser.js';
 import { saveSpeakers, upsertSpeakers, renameInLibrary, removeFromLibrary, renamePlacedModel, resolveProjectLibrary } from './utils/speakerLibrary.js';
+import { fitHeatmapStep, DRAW_BUDGET, PRINT_BUDGET } from './utils/heatmapGrid.js';
 import { isAbsoluteRef, rebaseBlueprint } from './utils/blueprintPath.js';
 import { validateAndSanitizeProject } from './utils/projectSanitizer.js';
 import { legendGradient } from './utils/palette.js';
@@ -702,6 +703,12 @@ export const App = () => {
         setTimeout(() => { window.print(); setIsPrinting(false); }, 500);
     };
 
+    // 広い部屋では、画面が固まらないよう升目を自動で粗くする(設定値は変えず、粗くしたことを凡例に出す)
+    const heat = useMemo(
+        () => fitHeatmapStep(project.zones, project.speakers, project.gridSize, isPrinting ? PRINT_BUDGET : DRAW_BUDGET),
+        [project.zones, project.speakers, project.gridSize, isPrinting]
+    );
+
     // Override blueprint Url on Canvas with DisplayUrl
     const canvasProject = { ...project, blueprintUrl: blueprintDisplayUrl };
 
@@ -831,7 +838,9 @@ export const App = () => {
                         })())
                     )
                 ),
-                h(Canvas, { project: canvasProject, onEditStart: beginEdit, onEditEnd: endEdit, updProj, updZone, interactionMode, addSpk, actZone, setActZone, selSpk, setSelSpk, selVertex, setSelVertex, disp, library: project.library, isPrinting, centerToken, dragEpochRef, onProbeClick: toggleProbePopup })
+                project.showHeatmap && heat.coarsened && h('div', { className: 'heatmap-note' },
+                    `Heatmap grid: ${heat.step < 10 ? Math.round(heat.step * 100) + ' cm' : Math.round(heat.step) + ' m'} (coarser than the setting because the area is large)`),
+                h(Canvas, { project: canvasProject, onEditStart: beginEdit, onEditEnd: endEdit, updProj, updZone, interactionMode, addSpk, actZone, setActZone, selSpk, setSelSpk, selVertex, setSelVertex, disp, library: project.library, isPrinting, centerToken, dragEpochRef, heatStep: heat.step, onProbeClick: toggleProbePopup })
             )
         ),
 

@@ -161,6 +161,7 @@ Use the "Heatmap Range" input fields on the right panel to customize the color m
 *   **Map is entirely Red**: The speakers are too loud, or the Range settings are too low. Increase the **Max** value (e.g., to 100 dB).
 *   **Map is entirely Blue**: The speakers are too quiet, or the Range settings are too high. Decrease the **Min** value (e.g., to 50 dB).
 *   *Tip:* Adjust the Min and Max so that you see a smooth color gradient from red to blue, showing where the loud and quiet zones are.
+*   **Large areas**: For very large rooms or many speakers, the heatmap automatically uses a coarser grid so the app stays responsive. The grid size in use is shown at the lower right. Your Grid Resolution setting is not changed, and printed reports use a finer grid than the screen.
 
 ---
 

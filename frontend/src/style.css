@@ -478,6 +478,17 @@ input[type="number"] {
 
 .print-only { display: none; }
 
+.heatmap-note {
+    position: absolute;
+    right: 20px;
+    bottom: 12px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 0.7rem;
+    color: #facc15;
+    background: rgba(15, 23, 42, 0.85);
+    pointer-events: none;
+}
 .heatmap-legend {
     position: absolute;
     right: 20px;

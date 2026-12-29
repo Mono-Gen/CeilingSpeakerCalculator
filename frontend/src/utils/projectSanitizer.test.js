@@ -82,3 +82,73 @@ test('数値文字列の座標は数値に正規化して受け付ける', () =>
     const d = validateAndSanitizeProject({ zones: [{ id: 'a', vertices: [{ x: '1', y: '2' }, { x: 5, y: 0 }, { x: 0, y: 5 }] }] });
     assert.deepEqual(d.zones[0].vertices[0], { x: 1, y: 2 });
 });
+
+test('文字の項目がオブジェクトや配列でも、画面に出せる文字列になる', () => {
+    const d = validateAndSanitizeProject({
+        projectName: { a: 1 }, zones: [{ name: ['x'] }], probes: [{ name: {} }], speakers: [{ model: { b: 2 } }],
+        library: [{ Model: 'A', url: {}, Type: [], Taps: 30 }]
+    });
+    for (const v of [d.projectName, d.zones[0].name, d.probes[0].name, d.speakers[0].model, d.library[0].url, d.library[0].Type]) {
+        assert.equal(typeof v, 'string');
+    }
+    assert.equal(d.library[0].Taps, '30'); // 数値で書かれたタップも split できる
+});
+
+test('縮尺・拡大率が 0・負・非数なら既定値に、正しい値はそのまま', () => {
+    for (const bad of [0, -5, 'abc', null, {}, 'Infinity']) {
+        const d = validateAndSanitizeProject({ pixelsPerMeter: bad, zoom: bad });
+        assert.equal(d.pixelsPerMeter, 50);
+        assert.equal(d.zoom, 0.8);
+    }
+    const d = validateAndSanitizeProject({ pixelsPerMeter: 123.4, zoom: 2 });
+    assert.equal(d.pixelsPerMeter, 123.4);
+    assert.equal(d.zoom, 2);
+});
+
+test('表示範囲: 空欄(null)は残し、数値でないものは空欄に、範囲ごと無ければ既定値にする', () => {
+    const d = validateAndSanitizeProject({ heatmapRange: { min: null, max: 'x' }, snrRange: 7 });
+    assert.deepEqual(d.heatmapRange, { min: null, max: null });
+    assert.deepEqual(d.snrRange, { min: 5, max: 40 });
+    assert.deepEqual(validateAndSanitizeProject({ heatmapRange: { min: 50, max: 90 } }).heatmapRange, { min: 50, max: 90 });
+});
+
+test('重複した id は後の要素だけ付け直し、最初の要素の id は変えない', () => {
+    const d = validateAndSanitizeProject({
+        zones: [{ id: 'a' }, { id: 'a' }], speakers: [{ id: 1 }, { id: '1' }, { id: {} }], probes: [{ id: 'p' }, { id: 'p' }]
+    });
+    for (const [list, first] of [[d.zones, 'a'], [d.speakers, 1], [d.probes, 'p']]) {
+        assert.equal(list[0].id, first);
+        assert.equal(new Set(list.map(o => String(o.id))).size, list.length);
+    }
+});
+
+test('スピーカーの数値: 空欄の取付高と出力は残し、非数は直す', () => {
+    const d = validateAndSanitizeProject({ speakers: [
+        { x: 1, y: 2, z: null, lowZPower: null, tap: 'x', tx: {}, ty: 'y', mode: 'bad' },
+        { x: 1, y: 2, z: 2.7, lowZPower: 40, tap: 30, tx: 5, ty: 6, mode: 'low-z' }
+    ] });
+    const pick = ({ z, lowZPower, tap, tx, ty, mode }) => ({ z, lowZPower, tap, tx, ty, mode });
+    assert.deepEqual(pick(d.speakers[0]), { z: null, lowZPower: null, tap: 0, tx: 3, ty: 2, mode: 'high-z' });
+    assert.deepEqual(pick(d.speakers[1]), { z: 2.7, lowZPower: 40, tap: 30, tx: 5, ty: 6, mode: 'low-z' });
+});
+
+test('ライブラリ: 名前の無い機種や null は除き、正しい仕様の値は変えない', () => {
+    const good = {
+        Model: 'A', Type: 'subwoofer', FormFactor: 'box', Sensitivity: 88.5, Taps: '30,15', MaxPower: 40, ProgramPower: 80,
+        FreqResponse: { min: 45, max: 180 }, FreqRange: { min: 32, max: 300 }, Profiles: { broadband: 115, f2k: 103.5 },
+        H_Beam: 100, V_Beam: 80, Specs: [{ start: 32, end: 300, di: 3, sens: -1.5 }], url: 'https://example.com'
+    };
+    const d = validateAndSanitizeProject({ library: [null, 'x', { Model: '' }, {}, good, { Model: 'B', Specs: 'x', Profiles: 3 }] });
+    assert.deepEqual(d.library.map(m => m.Model), ['A', 'B']);
+    assert.deepEqual(d.library[0], good);
+    assert.deepEqual(d.library[1].Specs, []);
+});
+
+test('未知の周波数は broadband に、図面の参照は文字列だけを受け付ける', () => {
+    const d = validateAndSanitizeProject({ frequency: 'f16k', blueprintUrl: { x: 1 } });
+    assert.equal(d.frequency, 'broadband');
+    assert.equal(d.blueprintUrl, null);
+    const ok = validateAndSanitizeProject({ frequency: 'f4k', blueprintUrl: 'a.png' });
+    assert.equal(ok.frequency, 'f4k');
+    assert.equal(ok.blueprintUrl, 'a.png');
+});

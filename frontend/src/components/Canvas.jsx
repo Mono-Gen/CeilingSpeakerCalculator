@@ -2,10 +2,11 @@ import React, { useState, useEffect, useRef } from 'react';
 import Icon from '../assets/icons.jsx';
 import Acoustics from '../acoustics.js';
 import { heatColor } from '../utils/palette.js';
+import { activeSpeakersIn } from '../utils/heatmapGrid.js';
 
 const h = React.createElement;
 
-export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, actZone, setActZone, selSpk, setSelSpk, selVertex, setSelVertex, disp, library, isPrinting, centerToken, dragEpochRef, onProbeClick, onEditStart, onEditEnd }) => {
+export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, actZone, setActZone, selSpk, setSelSpk, selVertex, setSelVertex, disp, library, isPrinting, centerToken, dragEpochRef, heatStep, onProbeClick, onEditStart, onEditEnd }) => {
     const canvasRef = useRef(null);
     const [view, setView] = useState({ x: 100, y: 100 });
     const [drag, setDrag] = useState(null);
@@ -106,12 +107,10 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
             
             // Heatmap (Conditional)
             if (project.showHeatmap && !isHeavyDrag) {
-                const step = Math.max(0.05, project.gridSize);
+                const step = heatStep;
                 const hMin = disp === 'snr' ? (project.snrRange?.min ?? 5)  : (project.heatmapRange?.min ?? 60);
                 const hMax = disp === 'snr' ? (project.snrRange?.max ?? 40) : (project.heatmapRange?.max ?? 100);
-                const zoneSpeakers = project.speakers.filter(s => 
-                    s.enabled !== false && Acoustics.isPointInPolygon(s.x, s.y, z.vertices)
-                );
+                const zoneSpeakers = activeSpeakersIn(z, project.speakers);
                 for (let x = bb.minX; x <= bb.maxX; x += step) {
                     for (let y = bb.minY; y <= bb.maxY; y += step) {
                         const px = x + step/2;
@@ -322,7 +321,7 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
             const d = Math.sqrt(Math.pow(mPos.x - drag.sx, 2) + Math.pow(mPos.y - drag.sy, 2));
             ctx.fillStyle = '#facc15'; ctx.font = '12px Inter'; ctx.fillText(Math.round(d) + 'px', mPos.x + 10, mPos.y + 10);
         }
-    }, [project.speakers, project.zones, project.gridSize, project.heatmapRange, project.frequency, project.ambientNoise, project.showHeatmap, library, img, view, drag, mPos, actZone, selSpk, disp, scale, isPrinting]);
+    }, [project.speakers, project.zones, heatStep, project.heatmapRange, project.snrRange, project.frequency, project.ambientNoise, project.showHeatmap, library, img, view, drag, mPos, actZone, selSpk, disp, scale, isPrinting]);
 
     const md = (e) => {
         // マウスを押してから離すまでを 1 つのジェスチャーとして履歴に伝える(ドラッグ全体が元に戻す 1 回分になる)

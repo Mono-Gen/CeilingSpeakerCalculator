@@ -683,3 +683,22 @@ func TestAddMissingSpeakerKeepsExisting(t *testing.T) {
 		t.Errorf("library = %v, want Mine 88 and Other 77", got)
 	}
 }
+
+// CSV の取り込みで生じる小数の仕様(115度×0.9 など)も保存でき、値が変わらないこと
+func TestSpeakerKeepsFractionalSpecs(t *testing.T) {
+	app, tmpDir := setupTestApp(t)
+	defer os.RemoveAll(tmpDir)
+	var spk Speaker
+	in := `{"Model":"F","Profiles":{"f2k":103.5},"FreqResponse":{"min":62.5,"max":16000},"Specs":[{"start":31.5,"end":63}]}`
+	if err := json.Unmarshal([]byte(in), &spk); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.SaveSpeaker(spk); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range app.GetLibrary() {
+		if s.Model == "F" && (s.Profiles["f2k"] != 103.5 || s.FreqResponse.Min != 62.5 || s.Specs[0].Start != 31.5) {
+			t.Errorf("values changed: %+v", s)
+		}
+	}
+}

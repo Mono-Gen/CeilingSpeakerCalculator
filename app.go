@@ -23,14 +23,16 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
+// 数値は小数もあり得る(CSV の取り込みでは 2kHz の角度を「指向角×0.9」で補う)。
+// 整数型にすると画面からの呼び出しを受け取れず、保存に失敗するので、全て float64 にする。
 type FreqBounds struct {
-	Min int `json:"min"`
-	Max int `json:"max"`
+	Min float64 `json:"min"`
+	Max float64 `json:"max"`
 }
 
 type SpecBand struct {
-	Start int     `json:"start"`
-	End   int     `json:"end"`
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
 	DI    float64 `json:"di"`
 	Sens  float64 `json:"sens"`
 }
@@ -45,7 +47,7 @@ type Speaker struct {
 	ProgramPower float64        `json:"ProgramPower"`
 	FreqResponse FreqBounds     `json:"FreqResponse"`
 	FreqRange    FreqBounds     `json:"FreqRange"`
-	Profiles     map[string]int `json:"Profiles"`
+	Profiles     map[string]float64 `json:"Profiles"`
 	HBeam        float64        `json:"H_Beam"`
 	VBeam        float64        `json:"V_Beam"`
 	Specs        []SpecBand     `json:"Specs"`
@@ -284,7 +286,7 @@ func (a *App) writeDefaultSpeakers() {
 			ProgramPower: 30,
 			FreqResponse: FreqBounds{Min: 80, Max: 16000},
 			FreqRange:    FreqBounds{Min: 60, Max: 20000},
-			Profiles:     map[string]int{"broadband": 150, "f1k": 150, "f2k": 135, "f4k": 112},
+			Profiles:     map[string]float64{"broadband": 150, "f1k": 150, "f2k": 135, "f4k": 112},
 			HBeam:        150,
 			VBeam:        150,
 			Specs:        []SpecBand{},
@@ -300,7 +302,7 @@ func (a *App) writeDefaultSpeakers() {
 			ProgramPower: 200,
 			FreqResponse: FreqBounds{Min: 42, Max: 180},
 			FreqRange:    FreqBounds{Min: 32, Max: 300},
-			Profiles:     map[string]int{"broadband": 180, "f1k": 180, "f2k": 180, "f4k": 180},
+			Profiles:     map[string]float64{"broadband": 180, "f1k": 180, "f2k": 180, "f4k": 180},
 			HBeam:        180,
 			VBeam:        180,
 			Specs: []SpecBand{
@@ -318,7 +320,7 @@ func (a *App) writeDefaultSpeakers() {
 			ProgramPower: 200,
 			FreqResponse: FreqBounds{Min: 80, Max: 16000},
 			FreqRange:    FreqBounds{Min: 60, Max: 20000},
-			Profiles:     map[string]int{"broadband": 100, "f1k": 100, "f2k": 90, "f4k": 80},
+			Profiles:     map[string]float64{"broadband": 100, "f1k": 100, "f2k": 90, "f4k": 80},
 			HBeam:        100,
 			VBeam:        80,
 			Specs: []SpecBand{
