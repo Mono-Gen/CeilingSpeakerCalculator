@@ -760,7 +760,7 @@ export const App = () => {
         
         // Desktop Layout Header
         h('header', { className: 'app-header no-print' },
-            h('h1', null, 'CeilingSpeakerCalculator ', h('span', { className: 'version-badge' }, 'v0.9.1 Desktop'),
+            h('h1', null, 'CeilingSpeakerCalculator ', h('span', { className: 'version-badge' }, 'v1.1.0 Desktop'),
                 dirty && h('span', { className: 'unsaved-badge', title: 'You have unsaved changes' }, '● Unsaved')),
             h('div', { className: 'header-actions' },
                 h('div', { className: 'interaction-toggle' },

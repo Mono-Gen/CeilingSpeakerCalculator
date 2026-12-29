@@ -9,5 +9,8 @@
   "author": {
     "name": "Mono-Gen",
     "email": "mono-gen@users.noreply.github.com"
+  },
+  "info": {
+    "productVersion": "1.1.0"
   }
 }

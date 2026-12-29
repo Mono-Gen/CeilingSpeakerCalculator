@@ -9,7 +9,7 @@ A lightweight, high-fidelity desktop-based acoustic simulation tool built using 
 ## 🌟 Key Features
 
 *   **Drag & Drop Layout**: Easily place and arrange speakers on a canvas or over your building floor plans (blueprint images).
-*   **Undo / Redo**: `Ctrl+Z` / `Ctrl+Y` for every edit (a drag or a run of typing is one step), plus an unsaved-changes indicator and a discard confirmation.
+*   **Undo / Redo**: `Ctrl+Z` / `Ctrl+Y` for every edit (a drag or a run of typing is one step), plus an unsaved-changes indicator and a confirmation before discarding changes or closing the window.
 *   **Auto Layout**: Automatically place ceiling speakers in any polygonal zone with Yamaha CISSCA-style densities (2.0x / 1.4x Edge-to-Edge, Edge-to-Edge, Maximum Overlap) and square or staggered patterns, then check coverage and SPL spread.
 *   **Visual Heatmaps**: Instantly toggle between **SPL** (Sound Pressure Level / volume) and **SNR** (Signal-to-Noise Ratio / clarity over room noise) visualizations.
 *   **Acoustic Shadowing (Obstruction)**: Real-time Line of Sight (LOS) calculation. Sound does not pass through walls or around pillars in separate rooms.
@@ -20,7 +20,8 @@ A lightweight, high-fidelity desktop-based acoustic simulation tool built using 
 
 *   **Individual Speaker Library**: Saves each registered speaker specs as a separate JSON file under the `Speakers` directory next to the executable (portable). If that folder is not writable (e.g. installed under Program Files), it falls back to the per-user config directory and migrates existing data once. Auto-scanned on startup.
 *   **Direct & Quick Save**: Instantly save your progress back to the opened file using `Ctrl+S` without standard browser download prompts.
-*   **Relative Path Image Referencing**: Blueprint images are automatically copied into the project directory and mapped relatively, preventing project file bloat (No massive Base64 embeddings inside saved JSON). Replacing a blueprint keeps the earlier copy and adds a numbered one (e.g. `project_blueprint_2.png`), so Undo can bring it back.
+*   **Relative Path Image Referencing**: Blueprint images are automatically copied into the project directory and mapped relatively, preventing project file bloat (No massive Base64 embeddings inside saved JSON). Replacing a blueprint keeps the earlier copy and adds a numbered one (e.g. `project_blueprint_2.png`), so Undo can bring it back. Saving to another folder copies the blueprint there as well.
+*   **Self-Contained Projects**: A project keeps the specs of the speakers it uses. Opening it gives the same results even if your library has different specs under the same name, and your library is not changed.
 *   **Recent Projects History**: Quick-start dashboard listing recently edited files on startup.
 *   **Universal Drag & Drop Import**: Drag project files (`.json`) or speaker files (`.json`/`.csv`) directly into the app window to load or import them.
 *   **Offline Manuals**: Detailed Markdown user manuals and technical references are provided in the source repository for easy offline reference.
@@ -92,6 +93,7 @@ As you move away from a ceiling speaker, high-pitched sounds (which carry speech
 *   `main.go`: Application entrypoint configuring the Wails instance.
 *   `app.go`: Wails binding APIs exposed to the frontend (File Dialogs, DB operations, Recent Files, Image Copying).
 *   `app_test.go`: Go unit tests for backend APIs.
+*   `fileplace_*.go`: OS-specific safe file replacement.
 *   `wails.json`: Wails configuration.
 *   `frontend/`: Vite-based React frontend project.
     *   `src/App.jsx`: Main application controller and react states.
