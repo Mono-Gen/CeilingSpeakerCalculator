@@ -32,3 +32,8 @@ func moveNoReplace(src, dst string) error {
 	}
 	return os.Remove(src)
 }
+
+// replaceFile は dst を src の内容で置き換える。アクセス権は、呼び出し側が src に付けておく。
+func replaceFile(src, dst string) error {
+	return os.Rename(src, dst)
+}

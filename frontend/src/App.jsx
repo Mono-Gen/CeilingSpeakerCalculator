@@ -185,6 +185,10 @@ export const App = () => {
     }, [bumpHist, replaceProject]);
 
     const dirty = isDirty(project, savedRef.current);
+    // ウィンドウを閉じるときの確認は Go 側で行うため、未保存かどうかを伝えておく
+    useEffect(() => {
+        Backend.SetUnsaved(dirty).catch(err => console.error("Failed to report the unsaved state:", err));
+    }, [dirty]);
     // 未保存の変更があるときだけ確認する(捨ててよければ true)
     const confirmDiscard = () => !isDirty(projectRef.current, savedRef.current) || window.confirm('You have unsaved changes. Discard them?');
 

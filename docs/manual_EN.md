@@ -95,6 +95,7 @@ With a zone selected (and no speaker selected), an **Auto Layout** group appears
 *   **Undo: `Ctrl + Z`** (`Cmd + Z` on macOS) / **Redo: `Ctrl + Y` or `Ctrl + Shift + Z`**. The **↶ ↷** buttons at the top of the screen do the same (they are dimmed when there is nothing to undo or redo).
 *   This covers placing, moving and deleting speakers and zones, project settings, and auto layout. **A continuous drag, or continuous typing in a number field, is undone as a single step.** Up to 100 steps are kept.
 *   **Not included**: zooming/panning the view and changes to the speaker library are not in the history.
+*   **Closing the window**: If there are unsaved changes, the app asks before closing.
 *   While the cursor is in an input field, `Ctrl + Z` undoes the text in that field instead.
 *   When there are unsaved changes, **"● Unsaved"** is shown at the top of the screen. It disappears after saving, and also when you undo back to the saved state. Using "New" or "Load" with unsaved changes asks for confirmation.
 *   Opening another project or creating a new one clears the history.

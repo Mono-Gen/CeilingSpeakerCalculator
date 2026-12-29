@@ -2,7 +2,51 @@
 
 package main
 
-import "syscall"
+import (
+	"os"
+	"syscall"
+	"unsafe"
+)
+
+var procReplaceFileW = syscall.NewLazyDLL("kernel32.dll").NewProc("ReplaceFileW")
+
+// ReplaceFileW が返すエラー番号(WinError.h)
+const (
+	errInvalidFunction       = syscall.Errno(1)
+	errNotSupported          = syscall.Errno(50)
+	errInvalidParameter      = syscall.Errno(87)
+	errUnableToMoveReplacing = syscall.Errno(1176) // ERROR_UNABLE_TO_MOVE_REPLACEMENT
+)
+
+// replaceFile は dst を src の内容で置き換える。dst が無ければ移動する。
+// os.Rename だと、dst に個別に付けたアクセス制限(ACL)が src のものに置き換わって外れるため、
+// 元のファイルの ACL や属性を引き継ぐ ReplaceFileW を使う。
+func replaceFile(src, dst string) error {
+	if _, err := os.Lstat(dst); os.IsNotExist(err) {
+		return os.Rename(src, dst)
+	}
+	from, err := syscall.UTF16PtrFromString(src)
+	if err != nil {
+		return err
+	}
+	to, err := syscall.UTF16PtrFromString(dst)
+	if err != nil {
+		return err
+	}
+	ok, _, callErr := procReplaceFileW.Call(uintptr(unsafe.Pointer(to)), uintptr(unsafe.Pointer(from)), 0, 0, 0, 0)
+	if ok != 0 {
+		return nil
+	}
+	switch callErr {
+	case errUnableToMoveReplacing, syscall.ERROR_FILE_NOT_FOUND:
+		// dst は既に無く、src は残っている。移動すれば置き換えが完了する
+		return os.Rename(src, dst)
+	case errInvalidFunction, errNotSupported, errInvalidParameter:
+		// ACL の無いファイルシステム(exFAT や一部のネットワーク共有)は、この操作に対応していないことがある
+		return os.Rename(src, dst)
+	}
+	return &os.LinkError{Op: "replace", Old: src, New: dst, Err: callErr}
+}
 
 // moveNoReplace は src を dst へ移動する。dst が既にある場合は上書きせずエラー(fs.ErrExist)を返す。
 // os.Rename は Windows でも上書きするため、置き換えの指定を付けない MoveFileW を使う。

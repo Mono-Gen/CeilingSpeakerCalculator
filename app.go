@@ -17,6 +17,7 @@ import (
 	stdRuntime "runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -107,6 +108,9 @@ type App struct {
 	// Wails は画面からの呼び出しを並行して実行する。スピーカーの保存・削除・名前変更は
 	// 「調べてから書く」処理なので、この鍵で1つずつ行う(同時の取り込みでファイル名を奪い合わないため)
 	libraryMu sync.Mutex
+
+	// 未保存の変更があるか。画面から SetUnsaved で伝えられ、ウィンドウを閉じるときに見る
+	unsaved atomic.Bool
 }
 
 // NewApp creates a new App application struct
@@ -126,6 +130,39 @@ func (a *App) startup(ctx context.Context) {
 	}
 
 	a.initAppDirectories()
+}
+
+// SetUnsaved は、未保存の変更があるかを画面から受け取る。
+func (a *App) SetUnsaved(unsaved bool) {
+	a.unsaved.Store(unsaved)
+}
+
+// beforeClose はウィンドウを閉じる直前に呼ばれる。true を返すと閉じるのをやめる。
+func (a *App) beforeClose(ctx context.Context) bool {
+	return a.shouldKeepOpen(func() (string, error) {
+		return runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
+			Type:          runtime.QuestionDialog,
+			Title:         "Unsaved changes",
+			Message:       "You have unsaved changes. Close without saving?",
+			Buttons:       []string{"Yes", "No"},
+			DefaultButton: "No",
+			CancelButton:  "No",
+		})
+	})
+}
+
+// shouldKeepOpen は、未保存の変更があれば ask で確認し、閉じるのをやめるべきかを返す。
+func (a *App) shouldKeepOpen(ask func() (string, error)) bool {
+	if !a.unsaved.Load() {
+		return false
+	}
+	answer, err := ask()
+	if err != nil {
+		// 確認できないまま変更を捨てない
+		log.Printf("Warning: failed to ask about unsaved changes: %v", err)
+		return true
+	}
+	return answer != "Yes"
 }
 
 // AppDirectories paths
@@ -231,13 +268,10 @@ func migrateLegacyData(oldDir, newDir string) {
 
 // publishIfMissing は、dst が無い場合だけ r の内容を書き込む。
 // 途中で失敗しても書きかけの dst を残さない(残すと、次回の移行で「コピー済み」と誤認して飛ばしてしまう)。
+// 確認した後に、別に起動したアプリが先に dst を作っても、それを上書きしない。
 func publishIfMissing(dst string, r io.Reader) error {
-	if _, err := os.Stat(dst); err == nil {
-		return nil
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-	return writeAtomicFrom(dst, r, 0644)
+	_, err := publishNew(dst, r, 0644)
+	return err
 }
 
 func (a *App) getSpeakersDir() string {
@@ -544,7 +578,9 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 // writeAtomicFrom は writeFileAtomic の本体。r を最後まで読めた場合だけ path を置き換える。
 func writeAtomicFrom(path string, r io.Reader, perm os.FileMode) error {
 	// 既存ファイルがあればそのアクセス権を維持する
+	existed := false
 	if info, err := os.Stat(path); err == nil {
+		existed = true
 		perm = info.Mode().Perm()
 	}
 	tmpName, err := writeTemp(filepath.Dir(path), r, perm)
@@ -552,15 +588,21 @@ func writeAtomicFrom(path string, r io.Reader, perm os.FileMode) error {
 		return err
 	}
 	// Windows では他プロセス/読込中のハンドルと一時的に共有違反になるため、短くリトライする
-	var renameErr error
+	var placeErr error
 	for i := 0; i < 5; i++ {
-		if renameErr = os.Rename(tmpName, path); renameErr == nil {
+		if placeErr = replaceFile(tmpName, path); placeErr == nil {
 			return nil
 		}
 		time.Sleep(40 * time.Millisecond)
 	}
+	if existed {
+		if _, err := os.Lstat(path); os.IsNotExist(err) {
+			// 置き換えの途中で元のファイルが無くなった。残っている唯一の内容なので、一時ファイルを消さない
+			return fmt.Errorf("could not replace %s; the new content was kept in %s: %w", path, tmpName, placeErr)
+		}
+	}
 	os.Remove(tmpName)
-	return renameErr
+	return placeErr
 }
 
 // writeTemp は、r の内容を dir の中の一時ファイルへ書き、その名前を返す。失敗したら何も残さない。

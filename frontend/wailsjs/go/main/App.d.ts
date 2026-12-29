@@ -29,3 +29,5 @@ export function SaveSpeaker(arg1:main.Speaker):Promise<void>;
 export function SelectFile(arg1:string,arg2:string,arg3:string):Promise<string>;
 
 export function SelectSpeakersFolder():Promise<string>;
+
+export function SetUnsaved(arg1:boolean):Promise<void>;

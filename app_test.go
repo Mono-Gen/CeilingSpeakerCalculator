@@ -702,3 +702,29 @@ func TestSpeakerKeepsFractionalSpecs(t *testing.T) {
 		}
 	}
 }
+
+// 未保存の変更があるときだけ確認し、「Yes」以外では閉じないこと
+func TestShouldKeepOpen(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		unsaved bool
+		answer  string
+		err     error
+		asked   bool
+		keep    bool
+	}{
+		{"saved", false, "", nil, false, false},
+		{"discard", true, "Yes", nil, true, false},
+		{"cancel", true, "No", nil, true, true},
+		{"dialog closed", true, "", nil, true, true},
+		{"dialog failed", true, "", errors.New("no window"), true, true},
+	} {
+		app := NewApp()
+		app.SetUnsaved(tc.unsaved)
+		asked := false
+		keep := app.shouldKeepOpen(func() (string, error) { asked = true; return tc.answer, tc.err })
+		if keep != tc.keep || asked != tc.asked {
+			t.Errorf("%s: keep = %v, asked = %v", tc.name, keep, asked)
+		}
+	}
+}

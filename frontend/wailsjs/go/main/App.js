@@ -57,3 +57,7 @@ export function SelectFile(arg1, arg2, arg3) {
 export function SelectSpeakersFolder() {
   return window['go']['main']['App']['SelectSpeakersFolder']();
 }
+
+export function SetUnsaved(arg1) {
+  return window['go']['main']['App']['SetUnsaved'](arg1);
+}
