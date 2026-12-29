@@ -3,9 +3,9 @@
 import { Acoustics } from '../acoustics.js';
 
 export const MIN_STEP = 0.05;
-// 音の計算とは別に、升目1つごとにかかる手間(内外の判定と塗りつぶし)。壁との判定の回数に換算した目安
+// 壁の判定とは別に、升目1つごとにかかる手間(塗りつぶしなど)。壁との判定の回数に換算した目安
 export const CELL_OVERHEAD = 40;
-// 1回の描画で行う「升目 × (スピーカー × 壁 + 升目ごとの手間)」の上限。
+// 1回の描画で行う「升目 × (スピーカー × 壁 + 升目ごとの手間)」の上限(壁は内外判定の分も数える)。
 // 目安: 50m×50m・スピーカー64台・4辺・20cm間隔(約1,900万)は粗くせずに描ける値。
 export const DRAW_BUDGET = 2e7;
 // 印刷は1回だけの描画なので、画面より細かくてよい
@@ -29,10 +29,11 @@ export const fitHeatmapStep = (zones, speakers, gridSize, budget = DRAW_BUDGET) 
     const base = Math.max(MIN_STEP, gridSize);
     const loads = zones.map(z => ({
         bb: Acoustics.getBoundingBox(z.vertices),
-        perCell: activeSpeakersIn(z, speakers).length * z.vertices.length + CELL_OVERHEAD
+        // 升目ごとの内外判定で1周、スピーカーごとの見通し判定で1周ずつ、全ての壁を調べる
+        perCell: (activeSpeakersIn(z, speakers).length + 1) * z.vertices.length + CELL_OVERHEAD
     }));
     const cost = (step) => loads.reduce((sum, l) => sum + cellsIn(l.bb, step) * l.perCell, 0);
-    const longest = Math.max(0, ...loads.map(l => Math.max(l.bb.maxX - l.bb.minX, l.bb.maxY - l.bb.minY)));
+    const longest = loads.reduce((m, l) => Math.max(m, l.bb.maxX - l.bb.minX, l.bb.maxY - l.bb.minY), 0);
 
     let step = base;
     // 升目の数は間隔の2乗に反比例する。細長い部屋ではそれより減り方が遅いので、収まるまで繰り返す

@@ -31,14 +31,13 @@ export const renamePlacedModel = (speakers, oldModel, newModel) =>
  * 複数の機種を 1 つずつ保存し、保存できたものと失敗したものを分けて返す。
  * 1 件の失敗で残りを止めない。画面の一覧には saved だけを反映すること。
  * @param {object[]} items 機種(同じ名前が複数あれば後のものを使う)
- * @param {(spk: object) => Promise<void>} save 1 件を保存する関数
+ * @param {(spk: object) => Promise<object|void>} save 1 件を保存する関数。実際に保存されている仕様を返したら、それを saved に入れる
  */
 export const saveSpeakers = async (items, save) => {
     const saved = [], failed = [];
     for (const spk of upsertSpeakers([], items)) {
         try {
-            await save(spk);
-            saved.push(spk);
+            saved.push((await save(spk)) || spk);
         } catch (error) {
             failed.push({ spk, error });
         }

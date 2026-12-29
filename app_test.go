@@ -671,8 +671,13 @@ func TestAddMissingSpeakerKeepsExisting(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, spk := range []Speaker{{Model: "Mine", Sensitivity: 99}, {Model: "Other", Sensitivity: 77}} {
-		if err := app.AddMissingSpeaker(spk); err != nil {
+		got, err := app.AddMissingSpeaker(spk)
+		if err != nil {
 			t.Fatal(err)
+		}
+		// 画面側は、この戻り値を手元のライブラリとして扱う
+		if want := map[string]float64{"Mine": 88, "Other": 77}[spk.Model]; got.Sensitivity != want {
+			t.Errorf("%s: returned %v, want the stored value %v", spk.Model, got.Sensitivity, want)
 		}
 	}
 	got := map[string]float64{}
@@ -697,10 +702,15 @@ func TestSpeakerKeepsFractionalSpecs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range app.GetLibrary() {
-		if s.Model == "F" && (s.Profiles["f2k"] != 103.5 || s.FreqResponse.Min != 62.5 || s.Specs[0].Start != 31.5) {
+		if s.Model != "F" {
+			continue
+		}
+		if s.Profiles["f2k"] != 103.5 || s.FreqResponse.Min != 62.5 || len(s.Specs) != 1 || s.Specs[0].Start != 31.5 {
 			t.Errorf("values changed: %+v", s)
 		}
+		return
 	}
+	t.Fatal("the speaker is missing from the library")
 }
 
 // 未保存の変更があるときだけ確認し、「Yes」以外では閉じないこと
@@ -720,11 +730,67 @@ func TestShouldKeepOpen(t *testing.T) {
 		{"dialog failed", true, "", errors.New("no window"), true, true},
 	} {
 		app := NewApp()
-		app.SetUnsaved(tc.unsaved)
+		app.SetUnsaved(1, tc.unsaved)
 		asked := false
 		keep := app.shouldKeepOpen(func() (string, error) { asked = true; return tc.answer, tc.err })
 		if keep != tc.keep || asked != tc.asked {
 			t.Errorf("%s: keep = %v, asked = %v", tc.name, keep, asked)
 		}
+	}
+}
+
+// 順序が入れ替わって届いた古い通知で、未保存の状態が消えないこと
+func TestSetUnsavedIgnoresOlderNotice(t *testing.T) {
+	app := NewApp()
+	app.SetUnsaved(2, true)
+	app.SetUnsaved(1, false)
+	if !app.hasUnsaved() {
+		t.Error("an older notice cleared the unsaved state")
+	}
+	app.SetUnsaved(3, false)
+	if app.hasUnsaved() {
+		t.Error("a newer notice was ignored")
+	}
+}
+
+// 新規作成の経路は、別のアプリが先に作った同じ名前の機種を書き換えないこと
+func TestCreateSpeakerFileNeverOverwrites(t *testing.T) {
+	app, tmpDir := setupTestApp(t)
+	defer os.RemoveAll(tmpDir)
+	first, err := app.createSpeakerFile(Speaker{Model: "Same", Sensitivity: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(first)
+	second, err := app.createSpeakerFile(Speaker{Model: "Same", Sensitivity: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.ReadFile(first); second == first || string(after) != string(before) {
+		t.Error("an existing speaker file was overwritten")
+	}
+}
+
+// 260文字を超える深いフォルダでも、新規作成と上書きができること
+func TestSaveInDeepFolder(t *testing.T) {
+	dir := t.TempDir()
+	for len(dir) < 400 {
+		dir = filepath.Join(dir, strings.Repeat("d", 60))
+	}
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Skipf("deep folders are not supported here: %v", err)
+	}
+	path := filepath.Join(dir, "p.json")
+	if created, err := publishNew(path, strings.NewReader("old"), 0644); err != nil || !created {
+		t.Fatalf("created = %v, err = %v", created, err)
+	}
+	if err := writeFileAtomic(path, []byte("new"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "new" {
+		t.Errorf("content = %q", b)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("temp files left behind: %v", entries)
 	}
 }

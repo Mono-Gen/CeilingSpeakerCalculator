@@ -78,3 +78,8 @@ test('resolve: 仕様が同じ、または配置されていない機種は、�
     assert.deepEqual(r.conflicts, []);
     assert.deepEqual(r.added, []);
 });
+
+test('saveSpeakers: 保存先に別の仕様が既にあった場合は、その仕様を saved に入れる', async () => {
+    const { saved } = await saveSpeakers([spk('A', 99)], async () => spk('A', 88));
+    assert.deepEqual(saved, [spk('A', 88)]);
+});

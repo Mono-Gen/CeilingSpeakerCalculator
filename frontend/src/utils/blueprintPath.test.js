@@ -1,7 +1,7 @@
 // 実行: frontend ディレクトリで `node --test src/utils/blueprintPath.test.js`
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isAbsoluteRef, rebaseBlueprint } from './blueprintPath.js';
+import { isAbsoluteRef, rebaseBlueprint, followSave } from './blueprintPath.js';
 
 const A = 'C:\\jobs\\a\\a.json', B = 'C:\\jobs\\b\\b.json';
 
@@ -31,4 +31,22 @@ test('B へ保存した後に、A を基準に始めた保存が終わっても�
 
 test('未保存のプロジェクト(基準の場所なし)の相対パスは変えない', () => {
     assert.equal(rebaseBlueprint('x.png', { oldPath: '', sourcePath: '', newPath: B, before: null, after: '' }), 'x.png');
+});
+
+test('A から B、C へ続けて保存しても、現在の図面は最後の保存先 C の参照になる', () => {
+    const C = 'C:\\jobs\\c\\c.json';
+    const toB = { base: A, ref: 'plan.png' }, toC = { base: A, ref: 'plan.png' };
+    const doneB = { ...toB, newPath: B, after: 'b_blueprint.png' };
+    let url = rebaseBlueprint('plan.png', { oldPath: A, sourcePath: toB.base, newPath: B, before: toB.ref, after: doneB.after });
+    assert.equal(url, 'b_blueprint.png');
+    const op = followSave(toC, doneB);
+    url = rebaseBlueprint(url, { oldPath: B, sourcePath: op.base, newPath: C, before: op.ref, after: 'c_blueprint.png' });
+    assert.equal(url, 'c_blueprint.png');
+});
+
+test('followSave: 別の図面を保存している要求は変えない', () => {
+    const op = { base: A, ref: 'other.png' };
+    assert.equal(followSave(op, { base: A, ref: 'plan.png', newPath: B, after: 'b.png' }), op);
+    const elsewhere = { base: B, ref: 'plan.png' };
+    assert.equal(followSave(elsewhere, { base: A, ref: 'plan.png', newPath: B, after: 'b.png' }), elsewhere);
 });

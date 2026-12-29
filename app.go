@@ -17,7 +17,6 @@ import (
 	stdRuntime "runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -110,7 +109,9 @@ type App struct {
 	libraryMu sync.Mutex
 
 	// 未保存の変更があるか。画面から SetUnsaved で伝えられ、ウィンドウを閉じるときに見る
-	unsaved atomic.Bool
+	unsavedMu  sync.Mutex
+	unsaved    bool
+	unsavedSeq int64
 }
 
 // NewApp creates a new App application struct
@@ -132,9 +133,20 @@ func (a *App) startup(ctx context.Context) {
 	a.initAppDirectories()
 }
 
-// SetUnsaved は、未保存の変更があるかを画面から受け取る。
-func (a *App) SetUnsaved(unsaved bool) {
-	a.unsaved.Store(unsaved)
+// SetUnsaved は、未保存の変更があるかを画面から受け取る。seq は、後の通知ほど大きい番号。
+// Wails は呼び出しを並行して実行するため、順序が入れ替わって届いた古い通知は捨てる。
+func (a *App) SetUnsaved(seq int64, unsaved bool) {
+	a.unsavedMu.Lock()
+	defer a.unsavedMu.Unlock()
+	if seq > a.unsavedSeq {
+		a.unsavedSeq, a.unsaved = seq, unsaved
+	}
+}
+
+func (a *App) hasUnsaved() bool {
+	a.unsavedMu.Lock()
+	defer a.unsavedMu.Unlock()
+	return a.unsaved
 }
 
 // beforeClose はウィンドウを閉じる直前に呼ばれる。true を返すと閉じるのをやめる。
@@ -153,7 +165,7 @@ func (a *App) beforeClose(ctx context.Context) bool {
 
 // shouldKeepOpen は、未保存の変更があれば ask で確認し、閉じるのをやめるべきかを返す。
 func (a *App) shouldKeepOpen(ask func() (string, error)) bool {
-	if !a.unsaved.Load() {
+	if !a.hasUnsaved() {
 		return false
 	}
 	answer, err := ask()
@@ -420,17 +432,26 @@ func (a *App) SaveSpeaker(spk Speaker) error {
 	return err
 }
 
-// AddMissingSpeaker は、同じ名前の機種がライブラリに無い場合だけ追加する。既にあれば何もしない。
+// AddMissingSpeaker は、同じ名前の機種がライブラリに無い場合だけ追加し、ライブラリにある仕様を返す。
 // プロジェクトに入っている仕様で、利用者のライブラリを書き換えないために使う。
-func (a *App) AddMissingSpeaker(spk Speaker) error {
+func (a *App) AddMissingSpeaker(spk Speaker) (Speaker, error) {
 	a.libraryMu.Lock()
 	defer a.libraryMu.Unlock()
 	existing, err := findSpeakerFiles(a.getSpeakersDir(), spk.Model)
-	if err != nil || len(existing) > 0 {
-		return err
+	if err != nil {
+		return Speaker{}, err
 	}
-	_, err = a.saveSpeakerLocked(spk)
-	return err
+	if len(existing) > 0 {
+		data, err := os.ReadFile(existing[0])
+		if err != nil {
+			return Speaker{}, err
+		}
+		var current Speaker
+		err = json.Unmarshal(data, &current)
+		return current, err
+	}
+	_, err = a.createSpeakerFile(spk)
+	return spk, err
 }
 
 // saveSpeakerLocked は SaveSpeaker の本体。書き込んだファイルのパスを返す。libraryMu を取得してから呼ぶこと。
@@ -438,22 +459,33 @@ func (a *App) saveSpeakerLocked(spk Speaker) (string, error) {
 	if strings.TrimSpace(spk.Model) == "" {
 		return "", errors.New("invalid speaker model name")
 	}
-	data, err := json.MarshalIndent(spk, "", "  ")
-	if err != nil {
-		return "", err
-	}
-
-	dir := a.getSpeakersDir()
-
 	// 同じ Model の既存ファイルがあれば、衝突回避で付いた _1.json 等も含めてそれを更新する
 	// (再保存のたびに別ファイルが増え、削除しても復活する問題を防ぐ)
-	existing, err := findSpeakerFiles(dir, spk.Model)
+	existing, err := findSpeakerFiles(a.getSpeakersDir(), spk.Model)
 	if err != nil {
 		return "", err
 	}
 	if len(existing) > 0 {
+		data, err := json.MarshalIndent(spk, "", "  ")
+		if err != nil {
+			return "", err
+		}
 		return existing[0], writeFileAtomic(existing[0], data, 0644)
 	}
+	return a.createSpeakerFile(spk)
+}
+
+// createSpeakerFile は、機種を必ず新しいファイルとして保存し、そのパスを返す。既にあるファイルは決して書き換えない。
+// libraryMu を取得してから呼ぶこと。
+func (a *App) createSpeakerFile(spk Speaker) (string, error) {
+	if strings.TrimSpace(spk.Model) == "" {
+		return "", errors.New("invalid speaker model name")
+	}
+	data, err := json.MarshalIndent(spk, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	dir := a.getSpeakersDir()
 
 	// 別機種のファイルがサニタイズ後の同名で存在する場合は、連番を付けて上書きを防ぐ。
 	// 「無い時だけ作る」ので、もう1つ起動したアプリが同時に書いても、相手のファイルを上書きしない
@@ -500,7 +532,8 @@ func (a *App) RenameSpeaker(oldModel string, spk Speaker) error {
 	if err != nil {
 		return err
 	}
-	newPath, err := a.saveSpeakerLocked(spk)
+	// 確認した後に別のアプリが同じ名前の機種を作っても、それを書き換えたり、取り消しで消したりしないよう、必ず新規に作る
+	newPath, err := a.createSpeakerFile(spk)
 	if err != nil {
 		return err
 	}

@@ -26,3 +26,12 @@ export const rebaseBlueprint = (url, { oldPath, sourcePath, newPath, before, aft
     if (absolute || !oldDir || oldDir === dirOf(newPath)) return url;
     return oldDir + url;
 };
+
+/**
+ * 続けて予約した保存のうち、まだ終わっていないもの(op)に、先に終わった保存(done)の結果を引き継ぐ。
+ * 同じ図面を保存していたなら、現在の状態の参照は done の保存後の形に変わっているので、op が探す参照もそれに合わせる。
+ * @param {{base: string, ref: string|null}} op base を基準にした、保存中の図面の参照
+ * @param {{base: string, ref: string|null, newPath: string, after: string|null}} done 終わった保存
+ */
+export const followSave = (op, { base, ref, newPath, after }) =>
+    ref && after && op.ref === ref && (isAbsoluteRef(ref) || op.base === base) ? { ...op, base: newPath, ref: after } : op;

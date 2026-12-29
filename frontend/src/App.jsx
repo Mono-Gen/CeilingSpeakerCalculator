@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { Acoustics } from './acoustics.js';
 import { Icon } from './assets/icons.jsx';
 import RoomPanel from './components/RoomPanel.jsx';
@@ -8,7 +8,7 @@ import * as Backend from '../wailsjs/go/main/App.js';
 import { parseSpeakersCSV } from './utils/csvParser.js';
 import { saveSpeakers, upsertSpeakers, renameInLibrary, removeFromLibrary, renamePlacedModel, resolveProjectLibrary } from './utils/speakerLibrary.js';
 import { fitHeatmapStep, DRAW_BUDGET, PRINT_BUDGET } from './utils/heatmapGrid.js';
-import { isAbsoluteRef, rebaseBlueprint } from './utils/blueprintPath.js';
+import { isAbsoluteRef, rebaseBlueprint, followSave } from './utils/blueprintPath.js';
 import { validateAndSanitizeProject } from './utils/projectSanitizer.js';
 import { legendGradient } from './utils/palette.js';
 import { generateLayout, evaluateLayout, computeAutoRadius, mergeAutoLayout } from './utils/autoLayout.js';
@@ -74,9 +74,7 @@ export const App = () => {
     // Initial Load
     useEffect(() => {
         // Load library from Go
-        Backend.GetLibrary().then(lib => {
-            applyLocalLibrary(lib || []);
-        }).catch(err => {
+        runLibraryOp(async () => applyLocalLibrary((await Backend.GetLibrary()) || [])).catch(err => {
             console.error("Failed to load speaker library:", err);
             showToast("Failed to load speaker library: " + (err.message || err), "error");
         });
@@ -142,6 +140,8 @@ export const App = () => {
     // 手元のライブラリ(ファイルにある仕様)。project.library は、開いているプロジェクトの仕様を重ねたもの。
     // 分けて持つことで、あるプロジェクトの仕様が、次に開くプロジェクトへ持ち越されない。
     const localLibRef = useRef([]);
+    // ライブラリのファイル操作の直列化用
+    const libraryChainRef = useRef(Promise.resolve());
     // 読込・新規でプロジェクトが切り替わるたびに増やす。完了待ちの保存が古い結果を反映しないための印
     const sessionRef = useRef(0);
     // 保存の通し番号と、最後に結果を反映した保存の番号。続けて「名前を付けて保存」したとき、
@@ -150,6 +150,8 @@ export const App = () => {
     const appliedSaveRef = useRef(0);
     // 保存要求の直列化用(前の保存が終わってから次を始める)
     const saveChainRef = useRef(Promise.resolve());
+    // まだ終わっていない保存が持つ、図面の参照(followSave で更新する)
+    const pendingSavesRef = useRef(new Set());
     // 元に戻す/やり直しの履歴(Ref に持ち、ボタンの有効/無効や未保存表示の再描画だけ state で行う)
     const histRef = useRef(createHistory());
     // 保存(または読込)した時点のスナップショット。未保存の変更があるかの判定に使う
@@ -176,6 +178,7 @@ export const App = () => {
     // 読込・新規などで別のプロジェクトに切り替えたとき: 履歴を捨て、未保存の基準点を取り直す
     const switchProject = useCallback((next) => {
         replaceProject(next);
+        dragEpochRef.current++; // 進行中のドラッグが、新しいプロジェクトの要素を動かさないようにする
         // 旧プロジェクトのスピーカー・頂点の選択が、新しいプロジェクトの別の要素を指さないようにする
         setSelSpk(null);
         setSelVertex(null);
@@ -186,8 +189,10 @@ export const App = () => {
 
     const dirty = isDirty(project, savedRef.current);
     // ウィンドウを閉じるときの確認は Go 側で行うため、未保存かどうかを伝えておく
-    useEffect(() => {
-        Backend.SetUnsaved(dirty).catch(err => console.error("Failed to report the unsaved state:", err));
+    // 重い描画(Canvas の useEffect)より先に伝わるよう useLayoutEffect を使い、番号を付けて順序の入れ替わりを防ぐ
+    const unsavedSeqRef = useRef(Date.now());
+    useLayoutEffect(() => {
+        Backend.SetUnsaved(++unsavedSeqRef.current, dirty).catch(err => console.error("Failed to report the unsaved state:", err));
     }, [dirty]);
     // 未保存の変更があるときだけ確認する(捨ててよければ true)
     const confirmDiscard = () => !isDirty(projectRef.current, savedRef.current) || window.confirm('You have unsaved changes. Discard them?');
@@ -235,6 +240,8 @@ export const App = () => {
             if (e.key === 'Delete' || e.key === 'Backspace') {
                 // ドラッグ中に押されたキー操作は、ドラッグとは別の操作として数える
                 endEdit();
+                // 進行中のドラッグを中止する(頂点を消すと番号がずれ、続けると別の頂点を動かしてしまう)
+                dragEpochRef.current++;
                 if (selSpk) {
                     updProj({ speakers: proj.speakers.filter(s => s.id !== selSpk) });
                     setSelSpk(null);
@@ -454,7 +461,8 @@ export const App = () => {
         const data = validateAndSanitizeProject(parsed);
         const { library, added, conflicts } = resolveProjectLibrary(localLibRef.current, data.library, data.speakers.map(s => s.model));
         // 手元に無い機種は、ライブラリにも追加する(ファイルとして既にあれば上書きしない)
-        saveSpeakers(added, Backend.AddMissingSpeaker).then(({ saved, failed }) => {
+        runLibraryOp(async () => {
+            const { saved, failed } = await saveSpeakers(added, Backend.AddMissingSpeaker);
             localLibRef.current = upsertSpeakers(localLibRef.current, saved);
             failed.forEach(f => console.error("Failed to auto-save loaded speaker:", f.spk.Model, f.error));
             if (failed.length) showToast(`Failed to save ${failed.length} speaker(s) from the project to the library: ${failed[0].error?.message || failed[0].error}`, "error");
@@ -465,6 +473,14 @@ export const App = () => {
         setActZone(data.zones[0].id);
         setCenterToken(t => t + 1);
         warnConflicts(conflicts);
+    };
+
+    // ライブラリのファイル操作は、画面の一覧へ反映し終えるまで1つずつ行う
+    // (並行すると、先に始めて後から終わった操作が、新しい内容を画面の上だけ古い内容へ戻してしまう)
+    const runLibraryOp = (op) => {
+        const running = libraryChainRef.current.then(op);
+        libraryChainRef.current = running.catch(() => {});
+        return running;
     };
 
     // Load project via Go dialog
@@ -502,6 +518,9 @@ export const App = () => {
         // 保存要求は順番に実行する。同じファイルへの保存が並行すると、古い内容の書込みが後から完了して上書きし得るため。
         // 前の保存が成功しても失敗しても、次の保存は実行する。
         const sourcePath = currentPathRef.current;
+        // 保存中の図面を指す参照。先に終わった保存で参照の形が変わったら、それに合わせて更新される
+        const op = { base: sourcePath, ref: blueprintAtSave };
+        pendingSavesRef.current.add(op);
         const run = () => Backend.SaveProject(path, dataStr, sourcePath);
         const saving = saveChainRef.current.then(run, run);
         saveChainRef.current = saving.catch(() => {});
@@ -525,16 +544,16 @@ export const App = () => {
             appliedSaveRef.current = seq;
             // 保存すると、図面の参照は保存先を基準にした相対パスに変わる。保存した内容・現在の状態・元に戻す履歴の
             // 全てを新しい参照に揃える(揃えないと、別のフォルダへ保存した後に元に戻したとき、図面を開けない)
-            // 現在の状態と履歴は「今の場所」、保存した内容は「保存を始めた時の場所」を基準にした参照を持つ
-            const rebaseFrom = (oldPath) => (p) => ({ ...p, blueprintUrl: rebaseBlueprint(p.blueprintUrl, {
-                oldPath, sourcePath, newPath: savedPath, before: blueprintAtSave, after: result.blueprintUrl
+            const rebaseCurrent = (p) => ({ ...p, blueprintUrl: rebaseBlueprint(p.blueprintUrl, {
+                oldPath: currentPathRef.current, sourcePath: op.base, newPath: savedPath, before: op.ref, after: result.blueprintUrl
             }) });
-            const rebaseCurrent = rebaseFrom(currentPathRef.current);
             // 保存した内容を「未保存の基準点」にする(保存中に行われた編集は、未保存のまま残る)
-            savedRef.current = rebaseFrom(sourcePath)(snapshotOf(project));
+            savedRef.current = { ...snapshotOf(project), blueprintUrl: result.blueprintUrl || blueprintAtSave };
             // 保存をはさんで、連続入力のまとめを区切る(保存時点の状態へ確実に戻れるように)
             histRef.current = mapHistory(breakCoalescing(histRef.current), rebaseCurrent);
             replaceProject(rebaseCurrent(projectRef.current));
+            const done = { base: op.base, ref: op.ref, newPath: savedPath, after: result.blueprintUrl };
+            pendingSavesRef.current.forEach(other => { if (other !== op) Object.assign(other, followSave(other, done)); });
             setCurrentPath(savedPath);
             bumpHist();
             refreshRecentFiles();
@@ -542,7 +561,7 @@ export const App = () => {
         }).catch(err => {
             if (err && err.toString().includes("cancel")) return;
             showToast('Error saving project: ' + (err.message || err), "error");
-        });
+        }).finally(() => pendingSavesRef.current.delete(op));
     };
 
     const saveProjectDirect = () => {
@@ -580,7 +599,7 @@ export const App = () => {
     };
 
     // 1件でも複数件(CSV の取り込み)でも使う。全て保存できたら true
-    const handleSaveSpeakers = async (items) => {
+    const handleSaveSpeakers = (items) => runLibraryOp(async () => {
         const { saved, failed } = await saveSpeakers(items, Backend.SaveSpeaker);
         if (saved.length) {
             updateLibrary(lib => upsertSpeakers(lib, saved));
@@ -592,9 +611,9 @@ export const App = () => {
             showToast(`Failed to save ${names}: ${failed[0].error?.message || failed[0].error}`, "error");
         }
         return failed.length === 0;
-    };
+    });
 
-    const handleRenameSpeaker = async (oldModel, spk) => {
+    const handleRenameSpeaker = (oldModel, spk) => runLibraryOp(async () => {
         try {
             await Backend.RenameSpeaker(oldModel, spk);
         } catch (err) {
@@ -611,9 +630,9 @@ export const App = () => {
         bumpHist();
         showToast(`Speaker "${oldModel}" renamed to "${spk.Model}".`, "success");
         return true;
-    };
+    });
 
-    const handleDeleteSpeaker = async (model) => {
+    const handleDeleteSpeaker = (model) => runLibraryOp(async () => {
         try {
             await Backend.DeleteSpeaker(model);
         } catch (err) {
@@ -624,15 +643,15 @@ export const App = () => {
         updateLibrary(lib => removeFromLibrary(lib, model));
         showToast(`Speaker "${model}" deleted from library.`, "success");
         return true;
-    };
+    });
 
     const handleSelectFolder = () => {
         Backend.SelectSpeakersFolder().then(newPath => {
             if (!newPath) return; // cancelled
             
             // Reload speaker library
-            Backend.GetLibrary().then(lib => {
-                applyLocalLibrary(lib || []);
+            runLibraryOp(async () => {
+                applyLocalLibrary((await Backend.GetLibrary()) || []);
                 showToast("Speakers folder changed successfully.", "success");
             }).catch(err => {
                 console.error("Failed to reload library:", err);

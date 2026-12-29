@@ -9,7 +9,7 @@ const spks = (n, x = 1, y = 1) => Array.from({ length: n }, () => ({ x, y }));
 const work = (z, n, step) => {
     const xs = z.vertices.map(v => v.x), ys = z.vertices.map(v => v.y);
     const w = Math.max(...xs) - Math.min(...xs), d = Math.max(...ys) - Math.min(...ys);
-    return (Math.floor(w / step) + 1) * (Math.floor(d / step) + 1) * (n * z.vertices.length + CELL_OVERHEAD);
+    return (Math.floor(w / step) + 1) * (Math.floor(d / step) + 1) * ((n + 1) * z.vertices.length + CELL_OVERHEAD);
 };
 
 test('普通の広さなら、設定した間隔のまま', () => {
@@ -44,4 +44,16 @@ test('上限は全ゾーンの合計で数える', () => {
 test('面積ゼロ、または壁とスピーカーだけで上限を超える場合も、必ず終わる', () => {
     assert.ok(Number.isFinite(fitHeatmapStep([room(0, 0)], [], 0.2).step));
     assert.ok(Number.isFinite(fitHeatmapStep([room(10, 10)], spks(5), 0.2, 1).step));
+});
+
+test('頂点が極端に多い部屋は、スピーカーが無くても粗くする', () => {
+    const n = 50000;
+    const vertices = Array.from({ length: n }, (_, i) => ({ x: 50 + 50 * Math.cos(2 * Math.PI * i / n), y: 50 + 50 * Math.sin(2 * Math.PI * i / n) }));
+    const { step } = fitHeatmapStep([{ vertices }], [], 0.2);
+    assert.ok(work({ vertices }, 0, step) <= DRAW_BUDGET);
+});
+
+test('ゾーンの数が極端に多くても落ちない', () => {
+    const z = room(1, 1);
+    assert.ok(Number.isFinite(fitHeatmapStep(Array.from({ length: 200000 }, () => z), [], 0.2).step));
 });

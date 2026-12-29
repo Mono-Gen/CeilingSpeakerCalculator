@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"syscall"
 	"unsafe"
@@ -15,7 +16,7 @@ const (
 	errInvalidFunction       = syscall.Errno(1)
 	errNotSupported          = syscall.Errno(50)
 	errInvalidParameter      = syscall.Errno(87)
-	errUnableToMoveReplacing = syscall.Errno(1176) // ERROR_UNABLE_TO_MOVE_REPLACEMENT
+	errUnableToMoveReplacing = syscall.Errno(1177) // ERROR_UNABLE_TO_MOVE_REPLACEMENT_2
 )
 
 // replaceFile は dst を src の内容で置き換える。dst が無ければ移動する。
@@ -33,13 +34,25 @@ func replaceFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	ok, _, callErr := procReplaceFileW.Call(uintptr(unsafe.Pointer(to)), uintptr(unsafe.Pointer(from)), 0, 0, 0, 0)
+	// 控えの名前を渡しておくと、途中で失敗しても元の内容が必ずどちらかの名前で残る(渡さないと消えることがある)
+	backup := src + ".bak"
+	bak, err := syscall.UTF16PtrFromString(backup)
+	if err != nil {
+		return err
+	}
+	ok, _, callErr := procReplaceFileW.Call(uintptr(unsafe.Pointer(to)), uintptr(unsafe.Pointer(from)), uintptr(unsafe.Pointer(bak)), 0, 0, 0)
 	if ok != 0 {
+		os.Remove(backup)
 		return nil
 	}
 	switch callErr {
-	case errUnableToMoveReplacing, syscall.ERROR_FILE_NOT_FOUND:
-		// dst は既に無く、src は残っている。移動すれば置き換えが完了する
+	case errUnableToMoveReplacing:
+		// 元のファイルは控えの名前になっている。元の名前へ戻してから、失敗として返す
+		if err := moveNoReplace(backup, dst); err != nil {
+			return fmt.Errorf("the previous version was kept in %s: %w", backup, err)
+		}
+	case syscall.ERROR_FILE_NOT_FOUND:
+		// 確認した後に dst が消えた。移動すれば完了する
 		return os.Rename(src, dst)
 	case errInvalidFunction, errNotSupported, errInvalidParameter:
 		// ACL の無いファイルシステム(exFAT や一部のネットワーク共有)は、この操作に対応していないことがある
