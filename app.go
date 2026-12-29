@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -13,6 +15,7 @@ import (
 	"regexp"
 	stdRuntime "runtime"
 	"strings"
+	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -86,7 +89,7 @@ func (a *App) saveConfig(conf AppConfig) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(confPath, data, 0644)
+	return writeFileAtomic(confPath, data, 0644)
 }
 
 // App struct
@@ -125,7 +128,107 @@ func (a *App) getAppDir() string {
 	if err != nil {
 		return "."
 	}
-	return filepath.Dir(exePath)
+	exeDir := filepath.Dir(exePath)
+
+	// exe の隣に書き込めるなら従来どおり(ポータブル運用・既存ユーザーのデータをそのまま使う)。
+	// Program Files 配下などに書込み不可でインストールされた場合は、ユーザー設定ディレクトリへ退避する。
+	if isDirWritable(exeDir) {
+		a.appDir = exeDir
+		return a.appDir
+	}
+	cfgDir, err := os.UserConfigDir()
+	if err != nil {
+		log.Printf("Warning: exe dir is not writable and user config dir is unavailable: %v", err)
+		a.appDir = exeDir
+		return a.appDir
+	}
+	fallback := filepath.Join(cfgDir, "CeilingSpeakerCalculator")
+	if err := os.MkdirAll(fallback, 0755); err != nil {
+		log.Printf("Warning: failed to create fallback app directory %s: %v", fallback, err)
+	}
+	migrateLegacyData(exeDir, fallback)
+	a.appDir = fallback
+	return a.appDir
+}
+
+// isDirWritable は一時ファイルを作れるかで書込み可否を判定する。
+func isDirWritable(dir string) bool {
+	f, err := os.CreateTemp(dir, ".write-test-*")
+	if err != nil {
+		return false
+	}
+	name := f.Name()
+	f.Close()
+	os.Remove(name)
+	return true
+}
+
+// migrateLegacyData は旧保存先(exe の隣)の config.json と Speakers/*.json を、
+// 新保存先に無い場合に限って一度だけコピーする。既存ファイルは上書きしない。
+func migrateLegacyData(oldDir, newDir string) {
+	// 移行済みの印。無いと、新側で削除した機種が再起動のたびに旧側から復活してしまう
+	marker := filepath.Join(newDir, ".migrated")
+	if _, err := os.Stat(marker); err == nil {
+		return
+	}
+	// 1つでも失敗したらマーカーを書かず、次回起動で再試行できるようにする
+	ok := true
+	defer func() {
+		if !ok {
+			return
+		}
+		if err := os.WriteFile(marker, []byte("1"), 0644); err != nil {
+			log.Printf("Warning: failed to write migration marker: %v", err)
+		}
+	}()
+	copyIfMissing := func(src, dst string) {
+		in, err := os.Open(src)
+		if err != nil {
+			if !os.IsNotExist(err) {
+				ok = false
+				log.Printf("Warning: failed to migrate %s: %v", src, err)
+			}
+			return
+		}
+		defer in.Close()
+		if err := publishIfMissing(dst, in); err != nil {
+			ok = false
+			log.Printf("Warning: failed to migrate %s: %v", src, err)
+		}
+	}
+	copyIfMissing(filepath.Join(oldDir, "config.json"), filepath.Join(newDir, "config.json"))
+
+	oldSpk := filepath.Join(oldDir, "Speakers")
+	newSpk := filepath.Join(newDir, "Speakers")
+	files, err := os.ReadDir(oldSpk)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			ok = false
+		}
+		return
+	}
+	if err := os.MkdirAll(newSpk, 0755); err != nil {
+		ok = false
+		log.Printf("Warning: failed to create %s: %v", newSpk, err)
+		return
+	}
+	for _, f := range files {
+		if f.IsDir() || !strings.HasSuffix(strings.ToLower(f.Name()), ".json") {
+			continue
+		}
+		copyIfMissing(filepath.Join(oldSpk, f.Name()), filepath.Join(newSpk, f.Name()))
+	}
+}
+
+// publishIfMissing は、dst が無い場合だけ r の内容を書き込む。
+// 途中で失敗しても書きかけの dst を残さない(残すと、次回の移行で「コピー済み」と誤認して飛ばしてしまう)。
+func publishIfMissing(dst string, r io.Reader) error {
+	if _, err := os.Stat(dst); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return writeAtomicFrom(dst, r, 0644)
 }
 
 func (a *App) getSpeakersDir() string {
@@ -272,28 +375,32 @@ func (a *App) SaveSpeaker(spk Speaker) error {
 		return errors.New("invalid speaker model name")
 	}
 
-	filename := sanitizeFilename(spk.Model) + ".json"
-	path := filepath.Join(a.getSpeakersDir(), filename)
+	dir := a.getSpeakersDir()
 
-	// Check if file already exists with a different model name to prevent accidental overwrites
-	if existingData, err := os.ReadFile(path); err == nil {
-		var existingSpk Speaker
-		if json.Unmarshal(existingData, &existingSpk) == nil {
-			if existingSpk.Model != spk.Model {
-				// Model names differ, but sanitized filenames collide. Add a numerical suffix.
-				resolved := false
-				for i := 1; i <= 100; i++ {
-					altFilename := fmt.Sprintf("%s_%d.json", sanitizeFilename(spk.Model), i)
-					altPath := filepath.Join(a.getSpeakersDir(), altFilename)
-					if _, err := os.Stat(altPath); os.IsNotExist(err) {
-						path = altPath
-						resolved = true
-						break
-					}
+	// 同じ Model の既存ファイルがあれば、衝突回避で付いた _1.json 等も含めてそれを更新する
+	// (再保存のたびに別ファイルが増え、削除しても復活する問題を防ぐ)
+	var path string
+	existing, findErr := findSpeakerFiles(dir, spk.Model)
+	if findErr != nil {
+		return findErr
+	}
+	if len(existing) > 0 {
+		path = existing[0]
+	} else {
+		path = filepath.Join(dir, sanitizeFilename(spk.Model)+".json")
+		// 別機種のファイルがサニタイズ後の同名で存在する場合は連番を付けて上書きを防ぐ
+		if _, err := os.Stat(path); err == nil {
+			resolved := false
+			for i := 1; i <= 100; i++ {
+				altPath := filepath.Join(dir, fmt.Sprintf("%s_%d.json", sanitizeFilename(spk.Model), i))
+				if _, err := os.Stat(altPath); os.IsNotExist(err) {
+					path = altPath
+					resolved = true
+					break
 				}
-				if !resolved {
-					return errors.New("cannot save speaker: filename collision could not be resolved safely")
-				}
+			}
+			if !resolved {
+				return errors.New("cannot save speaker: filename collision could not be resolved safely")
 			}
 		}
 	}
@@ -303,7 +410,7 @@ func (a *App) SaveSpeaker(spk Speaker) error {
 		return err
 	}
 
-	return os.WriteFile(path, data, 0644)
+	return writeFileAtomic(path, data, 0644)
 }
 
 // DeleteSpeaker deletes speaker spec file from library
@@ -312,15 +419,90 @@ func (a *App) DeleteSpeaker(model string) error {
 		return errors.New("empty model name")
 	}
 
-	filename := sanitizeFilename(model) + ".json"
-	path := filepath.Join(a.getSpeakersDir(), filename)
-
-	// Check if file exists before deletion
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return nil // Already deleted
+	// ファイル名の一致ではなく、中身の Model が一致するファイルだけを(複数あれば全て)削除する。
+	// (サニタイズ後の名前衝突で別機種のファイルを消さない／衝突回避の _1.json 等も対象にする)
+	paths, err := findSpeakerFiles(a.getSpeakersDir(), model)
+	if err != nil {
+		return err
 	}
+	for _, path := range paths {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil // Already deleted
+}
 
-	return os.Remove(path)
+// findSpeakerFiles は、中身の Model が一致するスピーカー仕様 JSON のパスを全て返す。
+// 読めないファイルがある場合は「該当なし」と誤認せず、エラーとして返す
+// (削除成功の誤通知や、同一機種の重複ファイル作成を防ぐ)。JSON として壊れているファイルは対象外として読み飛ばす。
+func findSpeakerFiles(dir, model string) ([]string, error) {
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var found []string
+	for _, f := range files {
+		if f.IsDir() || !strings.HasSuffix(strings.ToLower(f.Name()), ".json") {
+			continue
+		}
+		path := filepath.Join(dir, f.Name())
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("cannot read speaker file %s: %w", path, err)
+		}
+		var spk Speaker
+		if json.Unmarshal(data, &spk) == nil && spk.Model == model {
+			found = append(found, path)
+		}
+	}
+	return found, nil
+}
+
+// writeFileAtomic は一時ファイルへ書いてから rename することで、
+// 書込み中のクラッシュによる既存ファイルの破損を防ぐ。
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	return writeAtomicFrom(path, bytes.NewReader(data), perm)
+}
+
+// writeAtomicFrom は writeFileAtomic の本体。r を最後まで読めた場合だけ path を置き換える。
+func writeAtomicFrom(path string, r io.Reader, perm os.FileMode) error {
+	// 一時ファイル名に元の名前を含めない(長いファイル名で、一時ファイルだけが長さの上限を超えるのを防ぐ)
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".csc-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if _, err := io.Copy(tmp, r); err != nil {
+		tmp.Close()
+		os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmpName)
+		return err
+	}
+	// 既存ファイルがあればそのアクセス権を維持する
+	if info, err := os.Stat(path); err == nil {
+		perm = info.Mode().Perm()
+	}
+	if err := os.Chmod(tmpName, perm); err != nil {
+		os.Remove(tmpName)
+		return err
+	}
+	// Windows では他プロセス/読込中のハンドルと一時的に共有違反になるため、短くリトライする
+	var renameErr error
+	for i := 0; i < 5; i++ {
+		if renameErr = os.Rename(tmpName, path); renameErr == nil {
+			return nil
+		}
+		time.Sleep(40 * time.Millisecond)
+	}
+	os.Remove(tmpName)
+	return renameErr
 }
 
 // SaveProject writes project data to specified path or prompts dialog if path is empty.
@@ -361,7 +543,7 @@ func (a *App) SaveProject(path string, data string) (string, error) {
 		}
 	}
 
-	err := os.WriteFile(targetPath, []byte(data), 0644)
+	err := writeFileAtomic(targetPath, []byte(data), 0644)
 	if err != nil {
 		return "", err
 	}
@@ -503,7 +685,9 @@ func (a *App) SelectSpeakersFolder() (string, error) {
 }
 
 
-// CopyBlueprint copies an image file to the project directory and returns the relative filename
+// CopyBlueprint copies an image file to the project directory and returns the relative filename.
+// 既存のコピーは上書きしない。内容が同じなら使い回し、違うなら連番を付けた別名で保存する
+// (上書きすると、元に戻す操作や JSON の保存失敗のときに、前の図面へ戻れなくなる)。
 func (a *App) CopyBlueprint(projectPath string, srcFullPath string) (string, error) {
 	if projectPath == "" || srcFullPath == "" {
 		return "", errors.New("invalid path arguments")
@@ -512,20 +696,52 @@ func (a *App) CopyBlueprint(projectPath string, srcFullPath string) (string, err
 	projectDir := filepath.Dir(projectPath)
 	ext := filepath.Ext(srcFullPath)
 	base := strings.TrimSuffix(filepath.Base(projectPath), filepath.Ext(projectPath))
-	destFilename := base + "_blueprint" + ext
-	destPath := filepath.Join(projectDir, destFilename)
 
 	input, err := os.ReadFile(srcFullPath)
 	if err != nil {
 		return "", err
 	}
 
-	err = os.WriteFile(destPath, input, 0644)
-	if err != nil {
-		return "", err
-	}
+	for i := 1; i <= 10000; i++ {
+		destFilename := base + "_blueprint" + ext
+		if i > 1 {
+			destFilename = fmt.Sprintf("%s_blueprint_%d%s", base, i, ext)
+		}
+		destPath := filepath.Join(projectDir, destFilename)
 
-	return destFilename, nil
+		created, err := createExclusive(destPath, input)
+		if err != nil {
+			return "", err
+		}
+		if created {
+			return destFilename, nil
+		}
+		// 既にある場合: 同じ内容なら使い回す。違う、または読めないなら次の番号を試す
+		if existing, err := os.ReadFile(destPath); err == nil && bytes.Equal(existing, input) {
+			return destFilename, nil
+		}
+	}
+	return "", errors.New("cannot copy blueprint: no free filename")
+}
+
+// createExclusive は path が無い場合だけ作成する。既にあれば何もせず false を返す。
+func createExclusive(path string, data []byte) (bool, error) {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	if err != nil {
+		if _, statErr := os.Lstat(path); statErr == nil {
+			return false, nil
+		}
+		return false, err
+	}
+	_, err = f.Write(data)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		os.Remove(path) // 自分が作った書きかけのファイルだけを片付ける
+		return false, err
+	}
+	return true, nil
 }
 
 // LoadBlueprint reads blueprint image relative to projectPath or as absolute path directly

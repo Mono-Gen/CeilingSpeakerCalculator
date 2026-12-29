@@ -9,6 +9,8 @@ A lightweight, high-fidelity desktop-based acoustic simulation tool built using 
 ## 🌟 Key Features
 
 *   **Drag & Drop Layout**: Easily place and arrange speakers on a canvas or over your building floor plans (blueprint images).
+*   **Undo / Redo**: `Ctrl+Z` / `Ctrl+Y` for every edit (a drag or a run of typing is one step), plus an unsaved-changes indicator and a discard confirmation.
+*   **Auto Layout**: Automatically place ceiling speakers in any polygonal zone with Yamaha CISSCA-style densities (2.0x / 1.4x Edge-to-Edge, Edge-to-Edge, Maximum Overlap) and square or staggered patterns, then check coverage and SPL spread.
 *   **Visual Heatmaps**: Instantly toggle between **SPL** (Sound Pressure Level / volume) and **SNR** (Signal-to-Noise Ratio / clarity over room noise) visualizations.
 *   **Acoustic Shadowing (Obstruction)**: Real-time Line of Sight (LOS) calculation. Sound does not pass through walls or around pillars in separate rooms.
 *   **Fidelity (Speech Clarity) Evaluation**: Visual analysis showing if the high frequencies (consonants) are crisp or muffled at any listening point.
@@ -16,9 +18,9 @@ A lightweight, high-fidelity desktop-based acoustic simulation tool built using 
 
 ### 💻 Desktop-Only Features
 
-*   **Individual Speaker Library**: Saves each registered speaker specs as a separate JSON file under the `Speakers` directory inside the same folder as the executable (fully portable), auto-scanned on startup.
+*   **Individual Speaker Library**: Saves each registered speaker specs as a separate JSON file under the `Speakers` directory next to the executable (portable). If that folder is not writable (e.g. installed under Program Files), it falls back to the per-user config directory and migrates existing data once. Auto-scanned on startup.
 *   **Direct & Quick Save**: Instantly save your progress back to the opened file using `Ctrl+S` without standard browser download prompts.
-*   **Relative Path Image Referencing**: Blueprint images are automatically copied into the project directory and mapped relatively, preventing project file bloat (No massive Base64 embeddings inside saved JSON).
+*   **Relative Path Image Referencing**: Blueprint images are automatically copied into the project directory and mapped relatively, preventing project file bloat (No massive Base64 embeddings inside saved JSON). Replacing a blueprint keeps the earlier copy and adds a numbered one (e.g. `project_blueprint_2.png`), so Undo can bring it back.
 *   **Recent Projects History**: Quick-start dashboard listing recently edited files on startup.
 *   **Universal Drag & Drop Import**: Drag project files (`.json`) or speaker files (`.json`/`.csv`) directly into the app window to load or import them.
 *   **Offline Manuals**: Detailed Markdown user manuals and technical references are provided in the source repository for easy offline reference.
@@ -44,6 +46,13 @@ wails dev
 Run the Go unit tests (verifying library scanning, speaker filesystem actions, and relative blueprint copy features in an isolated temp environment):
 ```bash
 go test -v ./...
+```
+
+### Run Frontend Tests
+Run the acoustic-engine, project-sanitizer, palette, auto-layout and undo-history unit tests (Node's built-in test runner, no extra dependencies):
+```bash
+cd frontend
+node --test src/acoustics.test.js src/utils/projectSanitizer.test.js src/utils/palette.test.js src/utils/autoLayout.test.js src/utils/history.test.js
 ```
 
 ### Compile Production Binary
@@ -87,6 +96,7 @@ As you move away from a ceiling speaker, high-pitched sounds (which carry speech
 *   `frontend/`: Vite-based React frontend project.
     *   `src/App.jsx`: Main application controller and react states.
     *   `src/acoustics.js`: Pure JavaScript acoustic math engine.
+    *   `src/utils/`: CSV parser, project-file sanitizer, heatmap palette, auto-layout engine and undo history (each with `*.test.js`).
     *   `src/components/`: Reusable UI panels (`Canvas.jsx`, `RoomPanel.jsx`, `LibraryPanel.jsx`).
 *   `docs/`: User manuals (`manual_JP.md`, `manual_EN.md`) and technical references (`TechReference_JP.md`, `TechReference_EN.md`).
 *   `.docs/`: Archive directory for accepted development milestones and task logs.

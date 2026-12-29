@@ -4,7 +4,7 @@ import { parseSpeakersCSV } from '../utils/csvParser.js';
 
 const h = React.createElement;
 
-export const LibraryPanel = ({ selModel, setSelModel, library, updProj, onSaveSpeaker, onDeleteSpeaker, wailsMode = false, onOpenFolder, onSelectFolder }) => {
+export const LibraryPanel = ({ selModel, setSelModel, library, getLibrary, updProj, onSaveSpeaker, onDeleteSpeaker, wailsMode = false, onOpenFolder, onSelectFolder }) => {
     const [isEditing, setIsEditing] = useState(false);
     const [editItem, setEditItem] = useState(null);
 
@@ -34,7 +34,8 @@ export const LibraryPanel = ({ selModel, setSelModel, library, updProj, onSaveSp
             try {
                 const newLib = parseSpeakersCSV(ev.target.result);
                 if (newLib.length) {
-                    const merged = [...library];
+                    // ファイル読込は非同期なので、読込中に変わったライブラリを失わないよう、完了時点の最新を使う
+                    const merged = [...(getLibrary ? getLibrary() : library)];
                     newLib.forEach(item => {
                         const idx = merged.findIndex(m => m.Model === item.Model);
                         if (idx >= 0) {

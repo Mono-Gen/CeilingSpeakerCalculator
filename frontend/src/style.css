@@ -103,6 +103,38 @@ body {
     font-size: 0.8rem;
 }
 
+/* 色付きボタンのバリエーション(インラインstyleの置き換え) */
+/* 元に戻す/やり直す: 履歴が無いときは無効表示 */
+.interaction-toggle button:disabled { opacity: 0.35; cursor: not-allowed; }
+
+/* 未保存の変更があるときのバッジ */
+.unsaved-badge {
+    font-size: 0.7rem;
+    background-color: rgba(245, 158, 11, 0.18);
+    color: #f59e0b;
+    border: 1px solid rgba(245, 158, 11, 0.5);
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-weight: 600;
+}
+
+.btn-accent { background-color: #6366f1; }
+.btn-danger { background-color: #ef4444; padding: 0 12px; min-width: 40px; justify-content: center; }
+
+/* ボタン共通: ホバー・キーボードフォーカス・無効状態 */
+.btn-primary, .btn-secondary {
+    transition: filter 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, transform 0.05s ease;
+}
+.btn-primary:hover { filter: brightness(1.12); }
+.btn-secondary:hover { background-color: rgba(148, 163, 184, 0.12); border-color: var(--text-secondary); }
+.btn-primary:active, .btn-secondary:active { transform: translateY(1px); }
+.btn-primary:focus-visible, .btn-secondary:focus-visible,
+.sidebar-tabs button:focus-visible, .interaction-toggle button:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 2px;
+}
+.btn-primary:disabled, .btn-secondary:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
+
 .btn-secondary {
     background-color: transparent;
     border: 1px solid var(--border-color);
@@ -428,7 +460,6 @@ input[type="number"] {
     }
     .legend-bar { 
         width: 12px !important; height: 150px !important; 
-        background: linear-gradient(to bottom, hsl(0, 100%, 50%), hsl(60, 100%, 50%), hsl(120, 100%, 50%), hsl(180, 100%, 50%), hsl(240, 100%, 50%)) !important;
         margin: 0 4px !important;
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
@@ -465,7 +496,8 @@ input[type="number"] {
 .legend-bar {
     width: 12px;
     height: 150px;
-    background: linear-gradient(to bottom, hsl(0, 100%, 50%), hsl(60, 100%, 50%), hsl(120, 100%, 50%), hsl(180, 100%, 50%), hsl(240, 100%, 50%));
+    /* 実際のグラデーションは App.jsx がパレット定義(utils/palette.js)から生成してインラインで指定する */
+    background: linear-gradient(to bottom, #8f1d00, #f9a521, #86fe44, #28bbec, #4a4ae0);
     border-radius: 4px;
     margin: 4px 0;
 }

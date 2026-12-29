@@ -6,6 +6,10 @@ import LibraryPanel from './components/LibraryPanel.jsx';
 import Canvas from './components/Canvas.jsx';
 import * as Backend from '../wailsjs/go/main/App.js';
 import { parseSpeakersCSV } from './utils/csvParser.js';
+import { validateAndSanitizeProject } from './utils/projectSanitizer.js';
+import { legendGradient } from './utils/palette.js';
+import { generateLayout, evaluateLayout, computeAutoRadius, mergeAutoLayout } from './utils/autoLayout.js';
+import { createHistory, recordChange, undo as undoHistory, redo as redoHistory, canUndo, canRedo, snapshotOf, restoreSnapshot, isDirty, beginGesture, endGesture, breakCoalescing } from './utils/history.js';
 
 const h = React.createElement;
 
@@ -57,13 +61,15 @@ export const App = () => {
     const [selModel, setSelModel] = useState('');
     const [selVertex, setSelVertex] = useState(null);
     const [centerToken, setCenterToken] = useState(0);
+    // 元に戻す/やり直すのたびに増える番号。画面の更新を待たず、Canvas が古いドラッグを見分けるために Ref で持つ
+    const dragEpochRef = useRef(0);
     const [showProbePopup, setShowProbePopup] = useState(false);
 
     // Initial Load
     useEffect(() => {
         // Load library from Go
         Backend.GetLibrary().then(lib => {
-            setProject(p => ({ ...p, library: lib || [] }));
+            replaceProject({ ...projectRef.current, library: lib || [] });
             if (lib && lib.length > 0) setSelModel(lib[0].Model);
         }).catch(err => {
             console.error("Failed to load speaker library:", err);
@@ -93,27 +99,27 @@ export const App = () => {
             return;
         }
 
+        // 依存が変わった(別プロジェクト/別図面になった)後に届いた古い応答を破棄するための印
+        let cancelled = false;
         const isAbs = url.includes(':') || url.startsWith('/') || url.startsWith('\\');
 
-        if (isAbs) {
-            // Absolute path, load directly
-            Backend.LoadBlueprint("", url).then(base64Data => {
-                setBlueprintDisplayUrl(base64Data);
+        if (isAbs || currentPath) {
+            // Absolute path は直接、Relative path は currentPath 基準で読む
+            Backend.LoadBlueprint(isAbs ? "" : currentPath, url).then(base64Data => {
+                if (!cancelled) setBlueprintDisplayUrl(base64Data);
             }).catch(err => {
-                console.error("Failed to load absolute blueprint file:", err);
+                if (cancelled) return;
+                console.error("Failed to load blueprint file:", err);
                 showToast("Failed to load blueprint image: " + (err.message || err), "error");
                 // 読み込みエラー時は以前表示されていた表示URLを維持する（即時nullにして画面を真っ白にしない）
             });
-        } else if (currentPath) {
-            // Relative path, load relative to project path
-            Backend.LoadBlueprint(currentPath, url).then(base64Data => {
-                setBlueprintDisplayUrl(base64Data);
-            }).catch(err => {
-                console.error("Failed to load relative blueprint file:", err);
-                showToast("Failed to load relative blueprint image: " + (err.message || err), "error");
-                // 同様に、非同期タイミングや一時的なエラーで消失するのを防ぐため、以前の表示を維持する
-            });
+        } else {
+            // 相対パスだが基準となるプロジェクトパスが無い(D&D読込など)。
+            // 前のプロジェクトの図面が残らないよう消し、理由を通知する。
+            setBlueprintDisplayUrl(null);
+            showToast("Blueprint image could not be resolved. Save the project first or re-select the blueprint.", "error");
         }
+        return () => { cancelled = true; };
     }, [project.blueprintUrl, currentPath]);
 
     const refreshRecentFiles = () => {
@@ -125,20 +131,105 @@ export const App = () => {
         });
     };
 
-    const updProj = useCallback((u) => setProject(p => ({ ...p, ...u, _ts: Date.now() })), []);
-    const updZone = useCallback((id, u) => setProject(p => ({ ...p, zones: p.zones.map(z => z.id === id ? { ...z, ...u } : z), _ts: Date.now() })), []);
-    
+    // 最新のプロジェクト。state の更新は非同期なので、連続した更新や、古いクロージャ(キー入力など)から
+    // 呼ばれても最新を参照できるよう、プロジェクトを変更する全ての経路でこの Ref も同時に更新する。
     const projectRef = useRef(project);
-    useEffect(() => { projectRef.current = project; }, [project]);
+    // 読込・新規でプロジェクトが切り替わるたびに増やす。完了待ちの保存が古い結果を反映しないための印
+    const sessionRef = useRef(0);
+    // 保存の通し番号と、最後に結果を反映した保存の番号。続けて「名前を付けて保存」したとき、
+    // 古い保存の完了が、新しい保存先の状態を上書きしないための印(同一プロジェクト内の保存同士の順序づけ)
+    const saveSeqRef = useRef(0);
+    const appliedSaveRef = useRef(0);
+    // 保存要求の直列化用(前の保存が終わってから次を始める)
+    const saveChainRef = useRef(Promise.resolve());
+    // 元に戻す/やり直しの履歴(Ref に持ち、ボタンの有効/無効や未保存表示の再描画だけ state で行う)
+    const histRef = useRef(createHistory());
+    // 保存(または読込)した時点のスナップショット。未保存の変更があるかの判定に使う
+    const savedRef = useRef(snapshotOf(project));
+    const [, setHistVersion] = useState(0);
+    const bumpHist = useCallback(() => setHistVersion(v => v + 1), []);
+
+    // 履歴にも未保存判定にも関係しない置き換え(ライブラリの再読込など)
+    const replaceProject = useCallback((next) => { projectRef.current = next; setProject(next); }, []);
+
+    // 編集の入口。変更前後を履歴に記録してから反映する。
+    // ドラッグ中の移動や数値入力の連続変更は、同じ項目への更新が続く間 1 回の操作としてまとまる。
+    const commit = useCallback((computeNext) => {
+        const prev = projectRef.current;
+        const next = computeNext(prev);
+        // 値が実際に変わっていない更新(同じ値の再設定など)は、履歴に入らない
+        histRef.current = recordChange(histRef.current, prev, next, Date.now());
+        replaceProject(next);
+        bumpHist();
+    }, [bumpHist, replaceProject]);
+    const updProj = useCallback((u) => commit(p => ({ ...p, ...u, _ts: Date.now() })), [commit]);
+    const updZone = useCallback((id, u) => commit(p => ({ ...p, zones: p.zones.map(z => z.id === id ? { ...z, ...u } : z), _ts: Date.now() })), [commit]);
+
+    // 履歴にも未保存判定にも影響させない更新(保存直後の図面パスの同期など)。保存基準点も同じ値に揃える。
+    const applySilently = useCallback((u) => {
+        replaceProject({ ...projectRef.current, ...u });
+        savedRef.current = { ...savedRef.current, ...u };
+        bumpHist();
+    }, [bumpHist, replaceProject]);
+
+    // 読込・新規などで別のプロジェクトに切り替えたとき: 履歴を捨て、未保存の基準点を取り直す
+    const switchProject = useCallback((next) => {
+        replaceProject(next);
+        // 旧プロジェクトのスピーカー・頂点の選択が、新しいプロジェクトの別の要素を指さないようにする
+        setSelSpk(null);
+        setSelVertex(null);
+        histRef.current = createHistory();
+        savedRef.current = snapshotOf(next);
+        bumpHist();
+    }, [bumpHist, replaceProject]);
+
+    const dirty = isDirty(project, savedRef.current);
+    // 未保存の変更があるときだけ確認する(捨ててよければ true)
+    const confirmDiscard = () => !isDirty(projectRef.current, savedRef.current) || window.confirm('You have unsaved changes. Discard them?');
+
+    // 履歴のスナップショットを現在のプロジェクトへ重ねる(zoom・library は保持される)
+    const applySnapshot = useCallback((r) => {
+        histRef.current = r.hist;
+        // 進行中のドラッグを中止する(続けると、復元で消えた頂点の番号のまま別の頂点を動かしてしまう)
+        dragEpochRef.current++;
+        // zoom・library は現在の値を保ち、スナップショットに無かったキーは取り除く
+        const next = { ...restoreSnapshot(projectRef.current, r.snapshot), _ts: Date.now() };
+        replaceProject(next);
+        // 復元後に存在しないスピーカー・頂点・ゾーンを選択したままにしない
+        setSelSpk(null);
+        setSelVertex(null);
+        setActZone(cur => next.zones.some(z => z.id === cur) ? cur : next.zones[0].id);
+        bumpHist();
+    }, [bumpHist, replaceProject]);
+    const doUndo = useCallback(() => { const r = undoHistory(histRef.current, projectRef.current); if (r) applySnapshot(r); }, [applySnapshot]);
+    const doRedo = useCallback(() => { const r = redoHistory(histRef.current, projectRef.current); if (r) applySnapshot(r); }, [applySnapshot]);
+
+    // ドラッグなど「マウスを押してから離すまで」を、履歴上の 1 回の操作にする(Canvas から呼ばれる)。
+    // マウスをキャンバスの外で離しても終了するよう、window でも終了を拾う。
+    const beginEdit = useCallback(() => { histRef.current = beginGesture(histRef.current); }, []);
+    const endEdit = useCallback(() => { histRef.current = endGesture(histRef.current); }, []);
+    useEffect(() => {
+        window.addEventListener('mouseup', endEdit);
+        window.addEventListener('blur', endEdit);
+        return () => {
+            window.removeEventListener('mouseup', endEdit);
+            window.removeEventListener('blur', endEdit);
+        };
+    }, [endEdit]);
+    
+    // (projectRef / sessionRef / 履歴は、上の編集の入口の定義にまとめた)
 
     // Keybinds (Delete, Save)
     useEffect(() => {
         const handleKeys = (e) => {
-            if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+            // 入力欄では、ブラウザ標準の編集(文字の取り消しなど)を妨げない
+            if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.target.isContentEditable) return;
             
             const proj = projectRef.current;
             // Delete / Backspace key
             if (e.key === 'Delete' || e.key === 'Backspace') {
+                // ドラッグ中に押されたキー操作は、ドラッグとは別の操作として数える
+                endEdit();
                 if (selSpk) {
                     updProj({ speakers: proj.speakers.filter(s => s.id !== selSpk) });
                     setSelSpk(null);
@@ -160,6 +251,13 @@ export const App = () => {
                 e.preventDefault();
                 saveProjectDirect();
             }
+
+            // Ctrl + Z (元に戻す) / Ctrl + Y または Ctrl + Shift + Z (やり直す)。macOS は Cmd。
+            if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+                const k = e.key.toLowerCase();
+                if (k === 'z' && !e.shiftKey) { e.preventDefault(); doUndo(); }
+                else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); doRedo(); }
+            }
         };
         window.addEventListener('keydown', handleKeys);
         return () => window.removeEventListener('keydown', handleKeys);
@@ -180,32 +278,75 @@ export const App = () => {
         const newSpeakers = project.speakers.filter(s => 
             !Acoustics.isPointInPolygon(s.x, s.y, z.vertices)
         );
-        setProject(p => ({ ...p, zones: newZones, speakers: newSpeakers }));
+        commit(p => ({ ...p, zones: newZones, speakers: newSpeakers, _ts: Date.now() }));
         setActZone(newZones[0].id);
+    };
+
+    // 機種・位置・ゾーンから、プロジェクトのスピーカーオブジェクトを作る(手動配置と自動配置で共通)
+    const makeSpeaker = (x, y, m, zone) => {
+        const hasHz = !!m.Taps;
+        const isBox = m.FormFactor === 'box';
+        return {
+            id: 's-' + generateUUID(),
+            model: m.Model,
+            x, y,
+            z: zone.height,
+            tx: isBox ? x + 2 : x,
+            ty: isBox ? y : y,
+            tap: hasHz ? parseFloat(m.Taps.split(',')[0]) : m.ProgramPower,
+            lowZPower: hasHz ? null : m.ProgramPower,
+            enabled: true,
+            mode: hasHz ? 'high-z' : 'low-z'
+        };
     };
 
     const addSpk = (x, y, model) => {
         const m = project.library.find(l => l.Model === (model || selModel));
         if (!m) return;
-        const id = 's-' + generateUUID();
-        const hasHz = !!m.Taps;
         const zone = project.zones.find(z => Acoustics.isPointInPolygon(x, y, z.vertices)) || project.zones.find(z => z.id === actZone) || project.zones[0];
-        
-        const isBox = m.FormFactor === 'box';
-        const s = { 
-            id, 
-            model: (model || selModel), 
-            x, y, 
-            z: zone.height,
-            tx: isBox ? x + 2 : x,
-            ty: isBox ? y : y,
-            tap: hasHz ? parseFloat(m.Taps.split(',')[0]) : m.ProgramPower, 
-            lowZPower: hasHz ? null : m.ProgramPower,
-            enabled: true, 
-            mode: hasHz ? 'high-z' : 'low-z' 
-        };
-        setProject(p => ({ ...p, speakers: [...p.speakers, s] }));
-        setSelSpk(id);
+        const s = makeSpeaker(x, y, m, zone);
+        commit(p => ({ ...p, speakers: [...p.speakers, s], _ts: Date.now() }));
+        setSelSpk(s.id);
+    };
+
+    // 自動配置されたスピーカーの印(再生成時に、手動配置を巻き込まず自動分だけ置き換えるため)
+    const autoCountFor = (zoneId) => project.speakers.filter(s => s.auto && s.autoZone === zoneId).length;
+
+    const autoLayoutErrors = {
+        'unsupported-model': 'Auto layout supports ceiling speakers only (not surface/box speakers or subwoofers).',
+        'invalid-height': 'Ceiling height must be at least 30 cm above the ear level.',
+        'invalid-radius': 'Could not determine the coverage radius for this speaker.',
+        'invalid-zone': 'The zone shape is invalid.',
+        'invalid-option': 'Invalid layout option.',
+        'too-many': 'Too many speakers would be placed. Choose a wider density or a larger speaker.'
+    };
+
+    const runAutoLayout = (zoneId, { model, mode, pattern, replaceManual }) => {
+        const zone = project.zones.find(z => z.id === zoneId);
+        const m = project.library.find(l => l.Model === model);
+        if (!zone || !m) { showToast('Select a ceiling speaker model first.', 'error'); return; }
+        const rad = computeAutoRadius(m, zone, project.frequency || 'broadband');
+        if (rad.error) { showToast(autoLayoutErrors[rad.error] || rad.error, 'error'); return; }
+        const layout = generateLayout(zone.vertices, { radius: rad.radius, mode, pattern });
+        if (layout.error) { showToast(autoLayoutErrors[layout.error] || layout.error, 'error'); return; }
+
+        const placed = layout.points.map(pt => ({ ...makeSpeaker(pt.x, pt.y, m, zone), auto: true, autoZone: zoneId }));
+        // 同じゾーンの自動配置分は必ず置き換える。手動配置分は指定時のみ。他ゾーンの自動配置分は触らない。
+        // 1 回の更新で反映する(将来 Undo を入れたとき 1 操作になる)
+        updProj({ speakers: mergeAutoLayout(projectRef.current.speakers, placed, zone, zoneId, replaceManual) });
+        setSelSpk(null);
+
+        const ev = evaluateLayout({ vertices: zone.vertices, speakers: placed, library: project.library, height: parseFloat(zone.height), earLevel: parseFloat(zone.earLevel), radius: rad.radius, frequency: project.frequency || 'broadband' });
+        const sd = isFinite(ev.stdDev) ? ev.stdDev.toFixed(1) : 'n/a';
+        showToast(`Placed ${placed.length} speakers (spacing ${layout.spacing.toFixed(2)} m, coverage ${(100 * (ev.coverage ?? 0)).toFixed(0)}%, SPL σ ${sd} dB).`, 'success');
+    };
+
+    const clearAutoLayout = (zoneId) => {
+        const n = projectRef.current.speakers.filter(s => s.auto && s.autoZone === zoneId).length;
+        if (n === 0) return;
+        updProj({ speakers: projectRef.current.speakers.filter(s => !(s.auto && s.autoZone === zoneId)) });
+        setSelSpk(null);
+        showToast(`Removed ${n} auto-placed speakers.`, 'info');
     };
 
     const probeValue = useMemo(() => {
@@ -286,66 +427,17 @@ export const App = () => {
         });
     };
 
-    const validateAndSanitizeProject = (data) => {
-        if (!data || typeof data !== 'object') {
-            throw new Error("Invalid project format: not an object");
-        }
-        if (!data.projectName) {
-            data.projectName = "Loaded Project";
-        }
-        if (!Array.isArray(data.zones)) {
-            data.zones = [];
-        } else {
-            data.zones.forEach((z, i) => {
-                if (!z.id) z.id = `z-loaded-${i}-${Date.now()}`;
-                if (!z.name) z.name = `Zone ${i + 1}`;
-                const zh = parseFloat(z.height);
-                z.height = isNaN(zh) ? 3.0 : zh;
-                const ze = parseFloat(z.earLevel);
-                z.earLevel = isNaN(ze) ? 1.2 : ze;
-                if (!Array.isArray(z.vertices)) z.vertices = [];
-            });
-        }
-        if (!Array.isArray(data.speakers)) {
-            data.speakers = [];
-        } else {
-            data.speakers.forEach((s, i) => {
-                if (!s.id) s.id = `s-loaded-${i}-${Date.now()}`;
-                s.x = parseFloat(s.x) || 0;
-                s.y = parseFloat(s.y) || 0;
-                s.enabled = s.enabled !== false;
-            });
-        }
-        if (!Array.isArray(data.probes)) {
-            data.probes = [];
-        } else {
-            data.probes.forEach((p, i) => {
-                if (!p.id) p.id = `p-loaded-${i}-${Date.now()}`;
-                p.x = parseFloat(p.x) || 0;
-                p.y = parseFloat(p.y) || 0;
-            });
-        }
-        if (!Array.isArray(data.library)) {
-            data.library = [];
-        }
-        const an = parseFloat(data.ambientNoise);
-        data.ambientNoise = isNaN(an) ? 40 : an;
-        const gs = parseFloat(data.gridSize);
-        data.gridSize = (isNaN(gs) || gs <= 0) ? 0.2 : gs;
-        data.frequency = data.frequency || 'broadband';
-        data.showHeatmap = data.showHeatmap !== false;
-        return data;
-    };
-
     // Load project via Go dialog
     const loadProject = (path = '') => {
         Backend.LoadProject(path).then(res => {
             if (!res || !res.data) return;
+            // ファイルが選ばれた後で確認する(ダイアログをキャンセルしたときは聞かない)
+            if (!confirmDiscard()) return;
             try {
                 const parsed = JSON.parse(res.data);
                 const data = validateAndSanitizeProject(parsed);
                 const userLib = data.library || [];
-                const localLib = [...project.library];
+                const localLib = [...projectRef.current.library];
                 const addedSpecs = [];
                 userLib.forEach(spk => {
                     if (!localLib.find(m => m.Model === spk.Model)) {
@@ -363,9 +455,11 @@ export const App = () => {
                     });
                 }
 
-                setProject({ ...data, library: localLib, _ts: Date.now() });
+                sessionRef.current++;
+                switchProject({ ...data, library: localLib, _ts: Date.now() });
                 setCurrentPath(res.path);
-                setSelSpk(null); 
+                setActZone(data.zones[0].id);
+                setSelSpk(null);
                 setCenterToken(t => t + 1);
                 refreshRecentFiles();
                 showToast("Project loaded successfully.", "success");
@@ -380,29 +474,60 @@ export const App = () => {
 
     // Save project helper
     const saveProjectToFile = (path) => {
+        // キーボードショートカットの古いクロージャから呼ばれても最新状態を保存するため、Ref から読む
+        const project = projectRef.current;
         const usedModels = Array.from(new Set(project.speakers.map(s => s.model)));
         const savedLibrary = (project.library || []).filter(m => usedModels.includes(m.Model));
         const projectToSave = { ...project, library: savedLibrary };
         const dataStr = JSON.stringify(projectToSave, null, 2);
-        Backend.SaveProject(path, dataStr).then(savedPath => {
-            if (savedPath) {
-                setCurrentPath(savedPath);
+        const session = sessionRef.current;
+        const seq = ++saveSeqRef.current;
+        // 保存を始める時点で、連続入力のまとめを区切る。保存中の編集は別の操作になり、保存時点へ戻れる。
+        histRef.current = breakCoalescing(histRef.current);
+        const blueprintAtSave = project.blueprintUrl;
+        // 保存要求は順番に実行する。同じファイルへの保存が並行すると、古い内容の書込みが後から完了して上書きし得るため。
+        // 前の保存が成功しても失敗しても、次の保存は実行する。
+        const run = () => Backend.SaveProject(path, dataStr);
+        const saving = saveChainRef.current.then(run, run);
+        saveChainRef.current = saving.catch(() => {});
+        saving.then(savedPath => {
+            if (!savedPath) return;
+            // 保存中に別プロジェクトへ切り替わっていたら、保存先パスなどを現在の状態へ反映しない
+            // (反映すると、次の Ctrl+S が別プロジェクトの内容で元ファイルを上書きしてしまう)
+            if (session !== sessionRef.current) {
                 refreshRecentFiles();
-                Backend.LoadProject(savedPath).then(res => {
-                    if (res?.data) {
-                        try {
-                            const data = JSON.parse(res.data);
-                            if (data.blueprintUrl !== project.blueprintUrl) {
-                                updProj({ blueprintUrl: data.blueprintUrl });
-                            }
-                        } catch (e) {
-                            console.error("Failed to parse loaded project for sync:", e);
-                        }
-                    }
-                });
-                
-                showToast("Project saved successfully!", "success");
+                showToast("Project saved (a different project is now open).", "info");
+                return;
             }
+            // 続けて別の保存先へ保存した場合、完了の順序が入れ替わっても、新しい保存の結果を優先する
+            if (seq < appliedSaveRef.current) {
+                refreshRecentFiles();
+                showToast("Project saved.", "info");
+                return;
+            }
+            appliedSaveRef.current = seq;
+            setCurrentPath(savedPath);
+            // 保存した内容を「未保存の基準点」にする(保存中に行われた編集は、未保存のまま残る)
+            savedRef.current = snapshotOf(project);
+            // 保存をはさんで、連続入力のまとめを区切る(保存時点の状態へ確実に戻れるように)
+            histRef.current = breakCoalescing(histRef.current);
+            bumpHist();
+            refreshRecentFiles();
+            Backend.LoadProject(savedPath).then(res => {
+                // 別のプロジェクトへ切り替わった、またはより新しい保存が反映された後の古い応答は捨てる
+                if (session !== sessionRef.current || seq !== appliedSaveRef.current || !res?.data) return;
+                try {
+                    const data = JSON.parse(res.data);
+                    // 保存開始後にユーザーが図面を変更していたら、保存前の値で巻き戻さない
+                    if (projectRef.current.blueprintUrl === blueprintAtSave && data.blueprintUrl !== blueprintAtSave) {
+                        applySilently({ blueprintUrl: data.blueprintUrl });
+                    }
+                } catch (e) {
+                    console.error("Failed to parse loaded project for sync:", e);
+                }
+            }).catch(err => console.error("Failed to sync saved project:", err));
+
+            showToast("Project saved successfully!", "success");
         }).catch(err => {
             if (err && err.toString().includes("cancel")) return;
             showToast('Error saving project: ' + (err.message || err), "error");
@@ -418,14 +543,16 @@ export const App = () => {
     };
 
     const resetProject = () => {
+        if (!confirmDiscard()) return;
         const name = window.prompt('Enter new project name:', 'New Project');
         if (name === null) return;
         const newZoneId = 'z-' + generateUUID();
-        setProject(p => ({
-            ...p, projectName: name || 'New Project', blueprintUrl: null, frequency: 'broadband', ambientNoise: 40, gridSize: 0.2, showHeatmap: true,
+        sessionRef.current++;
+        switchProject({
+            ...projectRef.current, projectName: name || 'New Project', blueprintUrl: null, frequency: 'broadband', ambientNoise: 40, gridSize: 0.2, showHeatmap: true,
             speakers: [], zones: [{ id: newZoneId, name: 'Zone 1', x: 0, y: 0, width: 10, depth: 10, height: 2.7, earLevel: 1.2, vertices: [{x:0, y:0}, {x:10, y:0}, {x:10, y:10}, {x:0, y:10}] }],
             probes: [{ id: 'p1', name: 'Measure', x: 5, y: 5 }], _ts: Date.now()
-        }));
+        });
         setActZone(newZoneId);
         setCurrentPath('');
         setBlueprintDisplayUrl(null);
@@ -459,7 +586,7 @@ export const App = () => {
             
             // Reload speaker library
             Backend.GetLibrary().then(lib => {
-                setProject(p => ({ ...p, library: lib || [] }));
+                replaceProject({ ...projectRef.current, library: lib || [] });
                 if (lib && lib.length > 0) setSelModel(lib[0].Model);
                 showToast("Speakers folder changed successfully.", "success");
             }).catch(err => {
@@ -490,10 +617,11 @@ export const App = () => {
                         // It's a project file! Load it.
                         const confirmLoad = window.confirm(`Do you want to load project "${parsed.projectName}"?`);
                         if (!confirmLoad) return;
+                        if (!confirmDiscard()) return;
                         
                         const data = validateAndSanitizeProject(parsed);
                         const userLib = data.library || [];
-                        const mergedLib = [...project.library];
+                        const mergedLib = [...projectRef.current.library];
                         const addedSpecs = [];
                         userLib.forEach(spk => {
                             if (!mergedLib.find(m => m.Model === spk.Model)) {
@@ -508,10 +636,12 @@ export const App = () => {
                             });
                         }
 
-                        setProject({ ...data, library: mergedLib, _ts: Date.now() });
+                        sessionRef.current++;
+                        switchProject({ ...data, library: mergedLib, _ts: Date.now() });
                         // Wails browser sandbox cannot retrieve full path from dropped HTML5 File,
                         // so we treat it as unsaved (no path) for safety, prompting Save As later.
                         setCurrentPath('');
+                        setActZone(data.zones[0].id);
                         setSelSpk(null);
                         setCenterToken(t => t + 1);
                     } else if (parsed.Model && parsed.Sensitivity) {
@@ -519,18 +649,18 @@ export const App = () => {
                         const confirmImport = window.confirm(`Do you want to import speaker "${parsed.Model}" to library?`);
                         if (!confirmImport) return;
 
-                        let mergedLib = [...project.library];
+                        let mergedLib = [...projectRef.current.library];
                         const idx = mergedLib.findIndex(m => m.Model === parsed.Model);
                         if (idx >= 0) mergedLib[idx] = parsed; else mergedLib.push(parsed);
 
                         updProj({ library: mergedLib });
                         handleSaveSpeaker(parsed);
-                        alert(`Speaker "${parsed.Model}" imported successfully!`);
+                        showToast(`Speaker "${parsed.Model}" imported successfully.`, "success");
                     } else {
-                        alert("Invalid JSON format. Not a project or speaker specification.");
+                        showToast("Invalid JSON format. Not a project or speaker specification.", "error");
                     }
                 } catch (err) {
-                    alert("Failed to parse JSON file: " + err.message);
+                    showToast("Failed to parse JSON file: " + err.message, "error");
                 }
             };
             reader.readAsText(file);
@@ -544,17 +674,17 @@ export const App = () => {
                 try {
                     const newLib = parseSpeakersCSV(ev.target.result);
                     if (newLib.length) {
-                        const merged = [...project.library];
+                        const merged = [...projectRef.current.library];
                         newLib.forEach(item => {
                             const idx = merged.findIndex(m => m.Model === item.Model);
                             if (idx >= 0) merged[idx] = item; else merged.push(item);
                             handleSaveSpeaker(item);
                         });
                         updProj({ library: merged });
-                        alert(`Successfully imported ${newLib.length} speakers!`);
+                        showToast(`Successfully imported ${newLib.length} speakers.`, "success");
                     }
                 } catch (err) {
-                    alert("Failed to parse CSV file: " + err.message);
+                    showToast("Failed to parse CSV file: " + err.message, "error");
                 }
             };
             reader.readAsText(file);
@@ -616,12 +746,17 @@ export const App = () => {
         
         // Desktop Layout Header
         h('header', { className: 'app-header no-print' },
-            h('h1', null, 'CeilingSpeakerCalculator ', h('span', { className: 'version-badge' }, 'v0.9.1 Desktop')),
+            h('h1', null, 'CeilingSpeakerCalculator ', h('span', { className: 'version-badge' }, 'v0.9.1 Desktop'),
+                dirty && h('span', { className: 'unsaved-badge', title: 'You have unsaved changes' }, '● Unsaved')),
             h('div', { className: 'header-actions' },
                 h('div', { className: 'interaction-toggle' },
                     h('button', { className: interactionMode === 'select' ? 'active' : '', onClick: () => setInteractionMode('select'), title: 'Select/Drag' }, Icon('mouse')),
                     h('button', { className: interactionMode === 'calibrate' ? 'active' : '', onClick: () => setInteractionMode('calibrate'), title: 'Calibrate Scale' }, Icon('ruler')),
                     h('button', { onClick: () => setCenterToken(t => t + 1), title: 'Center View' }, Icon('maximize'))
+                ),
+                h('div', { className: 'interaction-toggle' },
+                    h('button', { onClick: doUndo, disabled: !canUndo(histRef.current), title: 'Undo (Ctrl+Z)' }, '↶'),
+                    h('button', { onClick: doRedo, disabled: !canRedo(histRef.current), title: 'Redo (Ctrl+Y)' }, '↷')
                 ),
                 h('div', { className: 'divider' }),
                 h('button', { className: 'btn-secondary', onClick: resetProject, title: 'New Project' }, Icon('plus'), ' New'),
@@ -630,8 +765,8 @@ export const App = () => {
                 h('button', { className: 'btn-secondary', onClick: () => loadProject(''), title: 'Load File' }, 'Load'),
                 h('button', { className: 'btn-primary', onClick: handlePrint }, 'Report'),
                 h('div', { style: { display: 'flex', gap: '4px' } },
-                    h('button', { className: 'btn-primary', style: { backgroundColor: '#6366f1' }, onClick: selectBlueprintFile }, 'Blueprint'),
-                    project.blueprintUrl && h('button', { className: 'btn-primary', style: { backgroundColor: '#ef4444', padding: '0 12px', minWidth: '40px' }, onClick: () => updProj({ blueprintUrl: null }) }, '×')
+                    h('button', { className: 'btn-primary btn-accent', onClick: selectBlueprintFile }, 'Blueprint'),
+                    project.blueprintUrl && h('button', { className: 'btn-primary btn-danger', title: 'Remove blueprint', onClick: () => updProj({ blueprintUrl: null }) }, '×')
                 )
             )
         ),
@@ -643,7 +778,7 @@ export const App = () => {
                     h('button', { className: tab === 'library' ? 'active' : '', onClick: () => setTab('library') }, Icon('speaker'))
                 ),
                 h('div', { className: 'sidebar-content' },
-                    tab === 'room' ? h(RoomPanel, { project, updProj, updZone, addZone, deleteZone, actZone, setActZone, disp, setDisp, selSpk, setSelSpk, library: project.library, probeValue }) : h(LibraryPanel, { selModel, setSelModel, library: project.library, updProj, onSaveSpeaker: handleSaveSpeaker, onDeleteSpeaker: handleDeleteSpeaker, wailsMode: true, onOpenFolder: () => Backend.OpenSpeakersFolder().catch(err => console.error("Failed to open speakers folder:", err)), onSelectFolder: handleSelectFolder })
+                    tab === 'room' ? h(RoomPanel, { project, updProj, updZone, addZone, deleteZone, actZone, setActZone, disp, setDisp, selSpk, setSelSpk, library: project.library, probeValue, selModel, onAutoLayout: runAutoLayout, onClearAutoLayout: clearAutoLayout, autoCountFor }) : h(LibraryPanel, { selModel, setSelModel, library: project.library, getLibrary: () => projectRef.current.library, updProj, onSaveSpeaker: handleSaveSpeaker, onDeleteSpeaker: handleDeleteSpeaker, wailsMode: true, onOpenFolder: () => Backend.OpenSpeakersFolder().catch(err => console.error("Failed to open speakers folder:", err)), onSelectFolder: handleSelectFolder })
                 )
             ),
             h('section', { className: 'app-canvas-container' },
@@ -678,24 +813,22 @@ export const App = () => {
                 h('div', { className: 'heatmap-legend no-print' },
                     h('div', { style: { fontSize: '0.65rem', marginBottom: '8px', textAlign: 'center', fontWeight: 'bold', color: 'var(--accent-color)' } }, disp === 'spl' ? 'SPL (dB)' : 'SNR (dB)'),
                     h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
-                        h('div', { className: 'legend-bar' }),
+                        h('div', { className: 'legend-bar', style: { background: legendGradient() } }),
                         h('div', { className: 'legend-labels' }, (() => {
                             const splMin = project.heatmapRange?.min ?? 60;
                             const splMax = project.heatmapRange?.max ?? 100;
                             const snrMin = project.snrRange?.min ?? 5;
                             const snrMax = project.snrRange?.max ?? 40;
                             const lMax = disp === 'snr' ? snrMax : splMax;
-                            const lMid = disp === 'snr' ? Math.round((snrMax + snrMin) / 2) : Math.round((splMax + splMin) / 2);
                             const lMin = disp === 'snr' ? snrMin : splMin;
-                            return [
-                                h('span', { key: 'max' }, lMax),
-                                h('span', { key: 'mid' }, lMid),
-                                h('span', { key: 'min' }, lMin)
-                            ];
+                            // 上(最大)から下(最小)へ 5 目盛り
+                            return [1, 0.75, 0.5, 0.25, 0].map(r =>
+                                h('span', { key: r }, Math.round(lMin + (lMax - lMin) * r))
+                            );
                         })())
                     )
                 ),
-                h(Canvas, { project: canvasProject, updProj, updZone, interactionMode, addSpk, actZone, setActZone, selSpk, setSelSpk, selVertex, setSelVertex, disp, library: project.library, isPrinting, centerToken, onProbeClick: toggleProbePopup })
+                h(Canvas, { project: canvasProject, onEditStart: beginEdit, onEditEnd: endEdit, updProj, updZone, interactionMode, addSpk, actZone, setActZone, selSpk, setSelSpk, selVertex, setSelVertex, disp, library: project.library, isPrinting, centerToken, dragEpochRef, onProbeClick: toggleProbePopup })
             )
         ),
 

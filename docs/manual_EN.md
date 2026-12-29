@@ -63,6 +63,42 @@ Define the room boundaries for the acoustic simulation.
 > *   Sound does not pass through walls or bend around sharp corners. The system automatically computes the Line of Sight (LOS) from each speaker. Areas blocked by walls or pillars will be displayed as dark/silent regions.
 > *   **Zone boundaries are treated as complete soundproofing walls.** If you divide a single large room into multiple zones for convenience, the sound pressure summation and acoustic interference from speakers in adjacent zones will not be reflected in the simulation.
 
+### 3-3. Auto Layout
+With a zone selected (and no speaker selected), an **Auto Layout** group appears at the bottom of the sidebar. It places ceiling speakers automatically to fit the room shape, including L-shaped and other polygonal zones.
+
+| Item | Description |
+| :--- | :--- |
+| **Speaker Model** | The model to place. Only ceiling full-range speakers can be chosen (surface/box speakers and subwoofers are not supported). |
+| **Density** | How far apart the speakers are. See the table below. |
+| **Basic Pattern** | **Square** grid, or **Staggered** (every other row is shifted by half a pitch; for the same density this can need fewer speakers). |
+| **Also replace manually placed speakers** | When off (default), **regenerating replaces only the previously auto-placed speakers** and keeps the ones you placed by hand. When on, manually placed speakers in this zone are replaced too. |
+| **Generate Layout / Clear Auto Layout** | Place speakers / remove only the auto-placed ones. |
+
+**How Density works** (spacing is a multiple of the radius **r** at which the level at the listening plane is 6 dB below the on-axis level; this is the same radius as the yellow coverage circle on the canvas)
+
+| Density | Spacing | Suited for |
+| :--- | :--- | :--- |
+| 2.0x Edge-to-Edge | 4.0 r | Fewest speakers; the level varies noticeably (BGM) |
+| 1.4x Edge-to-Edge | 2.8 r | Fewer speakers than Edge-to-Edge (BGM) |
+| **Edge-to-Edge** | 2.0 r | The -6 dB areas of adjacent speakers touch; the standard layout |
+| Maximum Overlap | 1.0 r | One speaker's -6 dB point meets the adjacent speaker's axis; more speakers, but the highest and most even level (speech) |
+
+> [!NOTE]
+> *   After placement, a message shows the speaker count, spacing, coverage and SPL spread (sigma). A smaller sigma means more even sound.
+> *   Generated speakers behave like any other: drag them to fine-tune or delete them.
+> *   Yamaha's materials also list "Minimum Overlap" (a layout that removes the gaps), but they give no spacing value, so this tool does not offer it. To avoid gaps, use Maximum Overlap or adjust manually after generation.
+> *   A minimum clearance (up to 30 cm) is kept from the walls. If the room is too small for even one grid point, one speaker is placed at the point farthest from the walls. In L-shaped or U-shaped rooms, speakers are added to any area that walls would leave without sound.
+> *   Layout is refused when the ceiling is less than 30 cm above ear level.
+> *   The layout patterns follow those of Yamaha's Commercial Installation Solutions Speaker Calculator (CISSCA).
+
+### 3-4. Undo / Redo and the Unsaved Indicator
+*   **Undo: `Ctrl + Z`** (`Cmd + Z` on macOS) / **Redo: `Ctrl + Y` or `Ctrl + Shift + Z`**. The **↶ ↷** buttons at the top of the screen do the same (they are dimmed when there is nothing to undo or redo).
+*   This covers placing, moving and deleting speakers and zones, project settings, and auto layout. **A continuous drag, or continuous typing in a number field, is undone as a single step.** Up to 100 steps are kept.
+*   **Not included**: zooming/panning the view and changes to the speaker library are not in the history.
+*   While the cursor is in an input field, `Ctrl + Z` undoes the text in that field instead.
+*   When there are unsaved changes, **"● Unsaved"** is shown at the top of the screen. It disappears after saving, and also when you undo back to the saved state. Using "New" or "Load" with unsaved changes asks for confirmation.
+*   Opening another project or creating a new one clears the history.
+
 ---
 
 ## 4. Inputting Speaker Specs (Specification Sheets)

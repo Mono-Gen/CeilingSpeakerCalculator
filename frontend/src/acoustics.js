@@ -46,6 +46,40 @@ export const Acoustics = {
     },
 
     /**
+     * 天井型(円対称)スピーカーの実効ビーム角。Specs に DI があればそれから導出し、
+     * 無ければ Profiles の値を使う。計算とキャンバスのカバレッジ円で共通利用する。
+     */
+    getCeilingBeam: (m, freq = 'broadband') => {
+        const profileBeam = (m && m.Profiles && m.Profiles[freq || 'broadband']) || 110;
+        const spec = Acoustics.getSpec(m, freq || 'broadband');
+        if (spec && spec.di) {
+            const targetQ = Math.pow(10, spec.di / 10);
+            const cosArg = Math.max(-1, Math.min(1, 1 - 2 / Math.max(1, targetQ)));
+            return Math.max(10, Math.min(360, 2 * Math.acos(cosArg) * 180 / Math.PI));
+        }
+        return profileBeam;
+    },
+
+    /**
+     * 受音面で「軸上(直下)より 6dB 落ち」となる円の半径(m)。Yamaha CISSCA のカバーエリアの定義と同じ。
+     * 数値反復法により (距離減衰) + (指向性減衰) = 6dB となる角度を求め、throwHeight(取付高-耳高) を掛ける。
+     * 距離減衰を含むため、公称指向角(軸上-6dB)より狭くなる(Yamaha は公称の約0.7〜0.8倍と述べている)。
+     * Math.PI / 2.1 (約85.7度) でクランプし、tan(90度)=無限大 による計算破綻を防ぐ。
+     */
+    getCoverageRadius: (beamDeg, throwHeight) => {
+        const halfCovRad = Math.max(0.01, (beamDeg / 2) * Math.PI / 180);
+        let lo = 0, hi = Math.PI / 2.1;
+        for (let i = 0; i < 20; i++) {
+            const mid = (lo + hi) / 2;
+            const distLoss = 20 * Math.log10(1 / Math.cos(mid));
+            const dirLoss = 6.0 * Math.pow(mid / halfCovRad, 2);
+            if (distLoss + dirLoss < 6) lo = mid; else hi = mid;
+        }
+        const k = Math.max(0, (lo + hi) / 2);
+        return Math.max(0, throwHeight) * Math.tan(k);
+    },
+
+    /**
      * Main simulation engine: Calculate one speaker's contribution to a point.
      */
     getContribution: (s, m, x, y, zh, ear, freq = 'broadband') => {
@@ -87,7 +121,6 @@ export const Acoustics = {
         const dy = y - s.y;
         const dz = sz - ze;
         const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        if (dist < 0.1) return baseSens;
         
         let angle = 0;
         let beam = (m.Profiles && m.Profiles[freq || 'broadband']) || 110;
@@ -159,14 +192,14 @@ export const Acoustics = {
                 const spl = baseSens + 10 * Math.log10(pwr) - 20 * Math.log10(Math.max(0.1, dist)) + offAxisLoss;
                 return spl;
             }
+            // 受聴点が音源位置と一致(方向が定義できない): 軸上・距離下限 0.1m として扱う
+            if (magA > 0 && magL === 0) {
+                return baseSens + 10 * Math.log10(pwr) - 20 * Math.log10(0.1);
+            }
             return -Infinity;
         } else {
             angle = Acoustics.getAngle(s.x, s.y, x, y, sz, ze);
-            if (spec && spec.di) {
-                const targetQ = Math.pow(10, spec.di / 10);
-                const cosArg = Math.max(-1, Math.min(1, 1 - 2 / Math.max(1, targetQ)));
-                beam = Math.max(10, Math.min(360, 2 * Math.acos(cosArg) * 180 / Math.PI));
-            }
+            beam = Acoustics.getCeilingBeam(m, freq);
         }
 
         // Hard cutoff: assumes ideal rear rejection (conservative safety margin)

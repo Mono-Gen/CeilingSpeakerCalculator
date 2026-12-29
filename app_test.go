@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -80,6 +82,164 @@ func TestSaveAndDeleteSpeaker(t *testing.T) {
 
 	if _, err := os.Stat(spkPath); !os.IsNotExist(err) {
 		t.Error("speaker file still exists after DeleteSpeaker")
+	}
+}
+
+func TestMigrateLegacyData(t *testing.T) {
+	oldDir := t.TempDir()
+	newDir := t.TempDir()
+	os.MkdirAll(filepath.Join(oldDir, "Speakers"), 0755)
+	os.WriteFile(filepath.Join(oldDir, "config.json"), []byte(`{"recentFiles":[]}`), 0644)
+	os.WriteFile(filepath.Join(oldDir, "Speakers", "X.json"), []byte(`{"Model":"X"}`), 0644)
+	os.WriteFile(filepath.Join(oldDir, "Speakers", "note.txt"), []byte("n"), 0644)
+	// 新側に既にあるファイルは上書きされない
+	os.MkdirAll(filepath.Join(newDir, "Speakers"), 0755)
+	os.WriteFile(filepath.Join(newDir, "config.json"), []byte(`{"keep":true}`), 0644)
+
+	migrateLegacyData(oldDir, newDir)
+
+	if b, _ := os.ReadFile(filepath.Join(newDir, "config.json")); string(b) != `{"keep":true}` {
+		t.Errorf("existing config was overwritten: %s", b)
+	}
+	if _, err := os.Stat(filepath.Join(newDir, "Speakers", "X.json")); err != nil {
+		t.Error("X.json was not migrated")
+	}
+	if _, err := os.Stat(filepath.Join(newDir, "Speakers", "note.txt")); err == nil {
+		t.Error("non-json file should not be migrated")
+	}
+	if !isDirWritable(newDir) {
+		t.Error("temp dir should be writable")
+	}
+}
+
+// サニタイズ後のファイル名が衝突する別機種を、誤って削除しないこと
+func TestDeleteSpeakerDoesNotRemoveCollidingModel(t *testing.T) {
+	app, tmpDir := setupTestApp(t)
+	defer os.RemoveAll(tmpDir)
+
+	// "A/B" と "A_B" は同じ A_B.json に写る
+	if err := app.SaveSpeaker(Speaker{Model: "A_B", Sensitivity: 80}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.SaveSpeaker(Speaker{Model: "A/B", Sensitivity: 81}); err != nil {
+		t.Fatal(err)
+	}
+
+	// "A/B" を削除しても "A_B" は残る
+	if err := app.DeleteSpeaker("A/B"); err != nil {
+		t.Fatal(err)
+	}
+	var models []string
+	for _, s := range app.GetLibrary() {
+		models = append(models, s.Model)
+	}
+	joined := strings.Join(models, ",")
+	if !strings.Contains(joined, "A_B") {
+		t.Errorf("A_B was wrongly deleted: %v", models)
+	}
+	if strings.Contains(joined, "A/B") {
+		t.Errorf("A/B should be deleted: %v", models)
+	}
+}
+
+// 衝突モデルを再保存しても重複ファイルが増えず、削除で完全に消えること
+func TestResaveCollidingModelUpdatesInPlace(t *testing.T) {
+	app, tmpDir := setupTestApp(t)
+	defer os.RemoveAll(tmpDir)
+
+	app.SaveSpeaker(Speaker{Model: "A_B", Sensitivity: 80})
+	app.SaveSpeaker(Speaker{Model: "A/B", Sensitivity: 81})
+	before := len(app.GetLibrary())
+
+	if err := app.SaveSpeaker(Speaker{Model: "A/B", Sensitivity: 95}); err != nil {
+		t.Fatal(err)
+	}
+	lib := app.GetLibrary()
+	if len(lib) != before {
+		t.Fatalf("re-save created a duplicate: before=%d after=%d", before, len(lib))
+	}
+	for _, s := range lib {
+		if s.Model == "A/B" && s.Sensitivity != 95 {
+			t.Errorf("A/B was not updated in place: %v", s.Sensitivity)
+		}
+	}
+	if err := app.DeleteSpeaker("A/B"); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range app.GetLibrary() {
+		if s.Model == "A/B" {
+			t.Error("A/B still present after delete")
+		}
+	}
+}
+
+// 移行は一度だけ。新側で削除した機種が再移行で復活しないこと
+func TestMigrateLegacyDataRunsOnce(t *testing.T) {
+	oldDir := t.TempDir()
+	newDir := t.TempDir()
+	os.MkdirAll(filepath.Join(oldDir, "Speakers"), 0755)
+	os.WriteFile(filepath.Join(oldDir, "Speakers", "X.json"), []byte(`{"Model":"X"}`), 0644)
+
+	migrateLegacyData(oldDir, newDir)
+	os.Remove(filepath.Join(newDir, "Speakers", "X.json"))
+	migrateLegacyData(oldDir, newDir)
+
+	if _, err := os.Stat(filepath.Join(newDir, "Speakers", "X.json")); err == nil {
+		t.Error("deleted speaker was resurrected by a second migration")
+	}
+}
+
+// 上書き保存で既存ファイルの内容が置き換わり、一時ファイルが残らないこと
+func TestWriteFileAtomicReplacesAndLeavesNoTemp(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "p.json")
+	os.WriteFile(path, []byte("old"), 0644)
+	if err := writeFileAtomic(path, []byte("new"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "new" {
+		t.Errorf("content = %q", b)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Errorf("temp file left behind: %d entries", len(entries))
+	}
+}
+
+// 移行に失敗した場合は完了マーカーを書かず、障害解消後に再試行できること
+func TestMigrateLegacyDataRetriesAfterFailure(t *testing.T) {
+	oldDir := t.TempDir()
+	newDir := t.TempDir()
+	os.MkdirAll(filepath.Join(oldDir, "Speakers"), 0755)
+	os.WriteFile(filepath.Join(oldDir, "Speakers", "X.json"), []byte(`{"Model":"X"}`), 0644)
+	// 移行先 Speakers を通常ファイルにして MkdirAll を失敗させる
+	os.WriteFile(filepath.Join(newDir, "Speakers"), []byte("not a dir"), 0644)
+
+	migrateLegacyData(oldDir, newDir)
+	if _, err := os.Stat(filepath.Join(newDir, ".migrated")); err == nil {
+		t.Fatal("marker must not be written when migration failed")
+	}
+
+	os.Remove(filepath.Join(newDir, "Speakers"))
+	migrateLegacyData(oldDir, newDir)
+	if _, err := os.Stat(filepath.Join(newDir, "Speakers", "X.json")); err != nil {
+		t.Error("migration was not retried after the failure was resolved")
+	}
+}
+
+// 既存ファイルのアクセス権が上書き保存で変わらないこと(Unix系のみ意味がある)
+func TestWriteFileAtomicKeepsMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits are not meaningful on Windows")
+	}
+	path := filepath.Join(t.TempDir(), "p.json")
+	os.WriteFile(path, []byte("old"), 0600)
+	if err := writeFileAtomic(path, []byte("new"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	info, _ := os.Stat(path)
+	if info.Mode().Perm() != 0600 {
+		t.Errorf("mode changed to %v", info.Mode().Perm())
 	}
 }
 
@@ -171,5 +331,97 @@ func TestLoadBlueprint(t *testing.T) {
 
 	if dataURIAbs != dataURI {
 		t.Errorf("expected same data URI for absolute load, got %s", dataURIAbs)
+	}
+}
+
+// 図面を差し替えて保存しても、前の図面のコピーは残ること(元に戻す操作や、JSON の保存失敗で前の図面へ戻れるように)
+func TestSaveProjectKeepsPreviousBlueprintCopy(t *testing.T) {
+	app, tmpDir := setupTestApp(t)
+	defer os.RemoveAll(tmpDir)
+	imgDir := t.TempDir()
+	imgA := filepath.Join(imgDir, "a.png")
+	imgB := filepath.Join(imgDir, "b.png")
+	os.WriteFile(imgA, []byte("image A"), 0644)
+	os.WriteFile(imgB, []byte("image B"), 0644)
+	projPath := filepath.Join(tmpDir, "proj.json")
+
+	save := func(img string) string {
+		t.Helper()
+		in, _ := json.Marshal(map[string]interface{}{"blueprintUrl": img})
+		if _, err := app.SaveProject(projPath, string(in)); err != nil {
+			t.Fatal(err)
+		}
+		out, err := os.ReadFile(projPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]interface{}
+		if err := json.Unmarshal(out, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got["blueprintUrl"].(string)
+	}
+
+	relA := save(imgA)
+	relB := save(imgB)
+	if relA == relB {
+		t.Fatalf("both blueprints were saved as %q", relA)
+	}
+	if b, _ := os.ReadFile(filepath.Join(tmpDir, relA)); string(b) != "image A" {
+		t.Errorf("previous blueprint was changed to %q", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(tmpDir, relB)); string(b) != "image B" {
+		t.Errorf("new blueprint content = %q", b)
+	}
+	// 同じ内容なら既存のコピーを使い、保存のたびにファイルを増やさない
+	if again := save(imgA); again != relA {
+		t.Errorf("identical blueprint was copied again as %q, want %q", again, relA)
+	}
+}
+// 途中で読込みに失敗する入力(容量不足などで、途中までしか書けない状況の代わり)
+type failingReader struct{ sent bool }
+
+func (r *failingReader) Read(p []byte) (int, error) {
+	if !r.sent {
+		r.sent = true
+		return copy(p, "partial"), nil
+	}
+	return 0, errors.New("simulated failure")
+}
+
+// 移行のコピーが途中で失敗しても書きかけを残さず、次回に完全な内容でやり直せること
+func TestPublishIfMissingLeavesNoPartialFile(t *testing.T) {
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "X.json")
+	if err := publishIfMissing(dst, &failingReader{}); err == nil {
+		t.Fatal("expected an error")
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("partial or temp file left behind: %v", entries)
+	}
+	if err := publishIfMissing(dst, strings.NewReader("complete")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "complete" {
+		t.Errorf("content = %q", b)
+	}
+	// 既にあるファイルは上書きしない
+	if err := publishIfMissing(dst, strings.NewReader("other")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "complete" {
+		t.Errorf("existing file was overwritten: %q", b)
+	}
+}
+
+// ファイル名が上限(255文字)に近くても保存できること
+func TestWriteFileAtomicLongName(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, strings.Repeat("a", 250)+".json")
+	if err := os.WriteFile(path, []byte("probe"), 0644); err != nil {
+		t.Skipf("filesystem does not support this name: %v", err)
+	}
+	if err := writeFileAtomic(path, []byte("new"), 0644); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -1,16 +1,28 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Icon from '../assets/icons.jsx';
 import Acoustics from '../acoustics.js';
+import { heatColor } from '../utils/palette.js';
 
 const h = React.createElement;
 
-export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, actZone, setActZone, selSpk, setSelSpk, selVertex, setSelVertex, disp, library, isPrinting, centerToken, onProbeClick }) => {
+export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, actZone, setActZone, selSpk, setSelSpk, selVertex, setSelVertex, disp, library, isPrinting, centerToken, dragEpochRef, onProbeClick, onEditStart, onEditEnd }) => {
     const canvasRef = useRef(null);
     const [view, setView] = useState({ x: 100, y: 100 });
     const [drag, setDrag] = useState(null);
     const [img, setImg] = useState(null);
     const [mPos, setMPos] = useState({ x: 0, y: 0 });
     const [hover, setHover] = useState(null);
+
+    // キャンバスの外でマウスボタンを離しても、ドラッグを終了する(戻ってきたとき、押していないのに動かないように)
+    useEffect(() => {
+        const up = () => setDrag(null);
+        window.addEventListener('mouseup', up);
+        return () => window.removeEventListener('mouseup', up);
+    }, []);
+
+    // このドラッグを始めたときの番号。元に戻す/やり直すで番号が進んでいたら、ドラッグは無効
+    const dragStartEpoch = useRef(0);
+    const isStaleDrag = () => dragStartEpoch.current !== dragEpochRef.current;
 
     const scale = project.pixelsPerMeter * project.zoom;
 
@@ -51,7 +63,10 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
 
     useEffect(() => { 
         if (!project.blueprintUrl) { setImg(null); return; }
-        const i = new Image(); i.src = project.blueprintUrl; i.onload = () => setImg(i); 
+        // 古い画像の onload が新しい図面を上書きしないよう、破棄フラグを持つ
+        let cancelled = false;
+        const i = new Image(); i.src = project.blueprintUrl; i.onload = () => { if (!cancelled) setImg(i); };
+        return () => { cancelled = true; };
     }, [project.blueprintUrl]);
 
     useEffect(() => {
@@ -71,11 +86,7 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
         return () => c.removeEventListener('wheel', wheel);
     }, [project.zoom, project.pixelsPerMeter, view]);
 
-    const getEASEColor = (val, min, max) => {
-        const r = Math.max(0, Math.min(1, (val - min) / (max - min)));
-        const hue = 240 - r * 240;
-        return 'hsla(' + hue + ', 100%, 50%, 0.45)';
-    };
+    const getEASEColor = (val, min, max) => heatColor(val, min, max, 0.5);
 
     useEffect(() => {
         const c = canvasRef.current; if (!c) return;
@@ -101,8 +112,8 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
                 const zoneSpeakers = project.speakers.filter(s => 
                     s.enabled !== false && Acoustics.isPointInPolygon(s.x, s.y, z.vertices)
                 );
-                for (let x = bb.minX; x <= bb.maxX; x += project.gridSize) {
-                    for (let y = bb.minY; y <= bb.maxY; y += project.gridSize) {
+                for (let x = bb.minX; x <= bb.maxX; x += step) {
+                    for (let y = bb.minY; y <= bb.maxY; y += step) {
                         const px = x + step/2;
                         const py = y + step/2;
                         if (!Acoustics.isPointInPolygon(px, py, z.vertices)) continue;
@@ -183,26 +194,19 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
             const zEar = parseFloat(z?.earLevel);
             const safeHeight = isNaN(zHeight) ? 3.0 : zHeight;
             const safeEar = isNaN(zEar) ? 1.2 : zEar;
-            const h_throw = Math.max(0.01, safeHeight - safeEar);
-            const cov = (m.Profiles && m.Profiles[project.frequency || 'broadband']) || 110;
+            // 計算側(getContribution)と同じく、スピーカー個別の取付高 s.z を優先する
+            const spkZ = parseFloat(s.z);
+            const h_throw = Math.max(0.01, (Number.isFinite(spkZ) ? spkZ : safeHeight) - safeEar);
+            // 計算側(getContribution)と同じビーム角を使い、円とヒートマップを一致させる
+            const cov = Acoustics.getCeilingBeam(m, project.frequency || 'broadband');
             const isEnabled = s.enabled !== false;
             
             const isBox = m.FormFactor === 'box';
             
             // 1. Coverage Circle (Only for ceiling speakers)
             if (!isBox && m.Type !== 'subwoofer' && isEnabled) {
-                // 数値反復法により、(距離減衰) + (指向性減衰) = 6dB となる床面カバレッジ境界角を算出
-                // Math.PI / 2.1 (約85.7度) でクランプし、tan(90度) = 無限大 による計算破綻を防ぐ
-                const halfCovRad = Math.max(0.01, (cov / 2) * Math.PI / 180);
-                let lo = 0, hi = Math.PI / 2.1;
-                for (let i = 0; i < 20; i++) {
-                    const mid = (lo + hi) / 2;
-                    const distLoss = 20 * Math.log10(1 / Math.cos(mid));
-                    const dirLoss = 6.0 * Math.pow(mid / halfCovRad, 2);
-                    if (distLoss + dirLoss < 6) lo = mid; else hi = mid;
-                }
-                const k_rad = (lo + hi) / 2;
-                const r = Math.max(14, h_throw * Math.tan(Math.max(0, k_rad)) * scale);
+                // 受音面で軸上より 6dB 落ちる半径(自動配置と同じ定義。Acoustics.getCoverageRadius)
+                const r = Math.max(14, Acoustics.getCoverageRadius(cov, h_throw) * scale);
                 ctx.save();
                 if (z.vertices && z.vertices.length > 0) {
                     ctx.beginPath();
@@ -321,6 +325,10 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
     }, [project.speakers, project.zones, project.gridSize, project.heatmapRange, project.frequency, project.ambientNoise, project.showHeatmap, library, img, view, drag, mPos, actZone, selSpk, disp, scale, isPrinting]);
 
     const md = (e) => {
+        // マウスを押してから離すまでを 1 つのジェスチャーとして履歴に伝える(ドラッグ全体が元に戻す 1 回分になる)
+        if (onEditEnd) onEditEnd();
+        if (onEditStart) onEditStart();
+        dragStartEpoch.current = dragEpochRef.current;
         const r = canvasRef.current.getBoundingClientRect();
         const sx = e.clientX - r.left; const sy = e.clientY - r.top;
         if (interactionMode === 'calibrate') { setDrag({ type: 'cal', sx, sy }); return; }
@@ -378,11 +386,12 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
                 const projY = v1.y + t * (v2.y - v1.y);
                 const dist = Math.sqrt(Math.pow(wx - projX, 2) + Math.pow(wy - projY, 2));
                 if (dist < 10/scale) {
-                    const newZones = [...project.zones];
-                    const nz = newZones.find(x => x.id === z.id);
                     const nx = Math.round(projX / project.gridSize) * project.gridSize;
                     const ny = Math.round(projY / project.gridSize) * project.gridSize;
-                    nz.vertices.splice(i, 0, { x: nx, y: ny });
+                    // 頂点配列を直接書き換えない(元に戻す履歴のスナップショットと配列を共有しているため)
+                    const newZones = project.zones.map(zz => zz.id === z.id
+                        ? { ...zz, vertices: [...zz.vertices.slice(0, i), { x: nx, y: ny }, ...zz.vertices.slice(i)] }
+                        : zz);
                     updProj({ zones: newZones });
                     setSelVertex({ zId: z.id, vIdx: i });
                     setDrag({ type: 'vertex', zId: z.id, vIdx: i, wx, wy, ox: nx, oy: ny, sx, sy });
@@ -414,29 +423,33 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
             else setHover(null);
         }
         if (!drag) return;
+        // ドラッグ中に元に戻す/やり直すが行われた: 続けると、復元後の別の頂点などを動かしてしまう
+        if (isStaleDrag()) { setDrag(null); return; }
+        // ボタンが押されていないのにドラッグ状態が残っている場合(ウィンドウの外で離した等)は、ドラッグを終了する
+        if (e.buttons === 0) { setDrag(null); if (onEditEnd) onEditEnd(); return; }
         const dx = wx - drag.wx; const dy = wy - drag.wy;
         if (drag.type === 'pan') setView({ x: drag.ox + (e.clientX - drag.x), y: drag.oy + (e.clientY - drag.y) });
-        if (drag.type === 'probe') updProj({ probes: [{ ...project.probes[0], x: drag.ox + dx, y: drag.oy + dy }] });
+        // 先頭の測定点だけを動かす(他の測定点を消さない)
+        if (drag.type === 'probe') updProj({ probes: project.probes.map((p, i) => i === 0 ? { ...p, x: drag.ox + dx, y: drag.oy + dy } : p) });
         if (drag.type === 'spk') updProj({ speakers: project.speakers.map(s => s.id === drag.id ? { ...s, x: drag.ox + dx, y: drag.oy + dy } : s) });
         if (drag.type === 'target') updProj({ speakers: project.speakers.map(s => s.id === drag.id ? { ...s, tx: drag.ox + dx, ty: drag.oy + dy } : s) });
         if (drag.type === 'vertex') {
-            const newZones = [...project.zones];
-            const z = newZones.find(z => z.id === drag.zId);
             const nx = Math.round((drag.ox + dx) / project.gridSize) * project.gridSize;
             const ny = Math.round((drag.oy + dy) / project.gridSize) * project.gridSize;
-            z.vertices[drag.vIdx] = { x: nx, y: ny };
-            updProj({ zones: newZones });
+            // 頂点配列を直接書き換えない(履歴のスナップショットと共有しているため)
+            updProj({ zones: project.zones.map(z => z.id === drag.zId
+                ? { ...z, vertices: z.vertices.map((v, k) => k === drag.vIdx ? { x: nx, y: ny } : v) }
+                : z) });
         }
         if (drag.type === 'move') {
-            const newZones = [...project.zones];
-            const z = newZones.find(z => z.id === drag.id);
-            z.vertices = drag.initialVertices.map(v => ({ x: v.x + dx, y: v.y + dy }));
-            updProj({ zones: newZones });
+            updProj({ zones: project.zones.map(z => z.id === drag.id
+                ? { ...z, vertices: drag.initialVertices.map(v => ({ x: v.x + dx, y: v.y + dy })) }
+                : z) });
         }
     };
 
     const mu = (e) => {
-        if (drag) {
+        if (drag && !isStaleDrag()) {
             const r = canvasRef.current.getBoundingClientRect();
             const sx = e.clientX - r.left; const sy = e.clientY - r.top;
             const dist = Math.hypot(sx - drag.sx, sy - drag.sy);
@@ -459,11 +472,14 @@ export const Canvas = ({ project, updProj, updZone, interactionMode, addSpk, act
             }
         }
         setDrag(null);
+        if (onEditEnd) onEditEnd();
     };
 
     const onDrop = (e) => {
         e.preventDefault();
         const model = e.dataTransfer.getData('model');
+        // ライブラリからのドラッグ以外(外部ファイルのドロップなど)ではスピーカーを追加しない
+        if (!model) return;
         const r = canvasRef.current.getBoundingClientRect();
         const wx = (e.clientX - r.left - view.x) / scale;
         const wy = (e.clientY - r.top - view.y) / scale;

@@ -139,3 +139,45 @@ To ensure calculation accuracy in non-rectangular spaces (such as L-shaped rooms
 If a straight line connecting a speaker and a listening point intersects with the boundary edge (wall) of the zone polygon, the sound from that speaker is treated as completely blocked. That speaker's energy is excluded from the energy sum at that point.
 
 *   **Limitations**: Sound diffraction (bending around corners) and wall transmission are not calculated. As a result, areas behind walls appear slightly darker (quieter) on the heatmaps than in real life. In practice, this serves as a safe design guide, indicating where additional speakers are needed.
+
+---
+
+## 10. Auto Layout Algorithm
+Ceiling speakers are placed automatically on a grid. The layout patterns follow Yamaha's Commercial Installation Solutions Speaker Calculator (CISSCA).
+
+### 10-1. Coverage Radius r
+$r$ is the **radius on the listening plane at which the level is 6 dB below the on-axis (directly below) level** (the same definition as CISSCA's "coverage area"). The angle $\theta$ at which distance loss (inverse square law) plus directivity loss equals 6 dB is found by bisection, and $r = h \tan\theta$ ($h$ = mounting height - ear level).
+
+$$20\log_{10}\frac{1}{\cos\theta} + 6\left(\frac{\theta}{\alpha/2}\right)^2 = 6$$
+
+Because distance loss is included, $r$ is smaller than the radius obtained from the nominal half-angle. Yamaha states that the effective coverage angle is about 70-80% of the nominal angle; for a nominal 90 degree speaker this ratio is about 0.75. **This definition already yields the effective angle, so no separate 0.7-0.8 correction is applied.**
+
+### 10-2. Grid Spacing
+Let $s$ be the center-to-center distance of adjacent speakers within a row.
+
+| Mode | $s$ | Source |
+|---|---|---|
+| 2.0x Edge-to-Edge | $4r$ | Yamaha (2.0 times the Edge-to-Edge spacing) |
+| 1.4x Edge-to-Edge | $2.8r$ | Yamaha (1.4 times) |
+| Edge-to-Edge | $2r$ | Yamaha (the -6 dB circles touch) |
+| Maximum Overlap | $r$ | Yamaha (one -6 dB point meets the adjacent axis) |
+
+For the staggered pattern the row pitch is $s\sqrt{3}/2$ (equilateral triangles) and odd rows are shifted by half a pitch.
+
+> [!NOTE]
+> **⚠️ Approximations and assumptions**: Yamaha's "Minimum Overlap" (a layout that removes the gaps) is not implemented because no spacing value is given. Overlap of the 6 dB circles is only a geometric guide; the actual level follows the energy addition of all speakers (Section 4). Check the SPL standard deviation and coverage shown after generation.
+
+### 10-3. Count and Positions
+1. Coordinates are rotated so that the axes align with the zone's longest edge (a rectangle stays axis-aligned).
+2. For an axis of length $L$, the number of divisions is $n = \lceil L/s \rceil$ and the actual pitch is $L/n$. The pitch never exceeds the target spacing, so the guarantee of the chosen density is kept. Positions are half a pitch in from the wall (a quarter pitch for the staggered pattern).
+3. Grid points outside the polygon, or closer to a wall than the minimum clearance ($\min(30\,\text{cm},\ \text{pitch}/4)$), are dropped.
+4. Missing parts are filled by two supplementary passes.
+    - **Pass A (missing cells)**: if part of the polygon remains inside a grid cell that was dropped (outside the wall or too close to it), one speaker is added at the valid point in that cell nearest its center (e.g. corners of an L-shaped room). A distance threshold for "uncovered" would wrongly add speakers at the corners of a staggered grid (up to about $0.87s$ from the nearest speaker), so only cells that were actually dropped are considered.
+    - **Pass B (areas silenced by walls)**: in a concave polygon (L or U shaped), walls leave areas that no speaker can see. Sample points are taken on a grid and also 0.15 m inside every wall, so branches and corridors narrower than the grid step are still found. For any point with **no speaker within $1.5s$ that has a clear line of sight (wall occlusion included)**, one speaker is added at the nearest sample point that sees it and keeps clear of the walls. $1.5s$ is well above the distance a grid itself can leave (about $s$ at most), so nothing is added in a convex polygon.
+5. A room too small for any grid point gets one speaker at the point farthest from the walls. The same input always gives the same result.
+6. One run places at most 500 speakers; settings exceeding the limit return an error.
+
+### 10-4. Layout Evaluation
+After generation, the listening plane is sampled every 25 cm with the main calculation engine (including wall occlusion), and the **spatial standard deviation of SPL** and the **share of area inside the -6 dB circles (coverage)** are shown. As Yamaha describes, the wider the spacing the larger the deviation, and the more overlap the smaller (example for a 12 m x 20 m rectangle: 2.0x -> 1.4x -> Edge-to-Edge -> Maximum Overlap gives 2.8 -> 1.7 -> 1.1 -> 0.8 dB). Coverage counts areas hidden behind walls as not covered, and the share of area that no speaker reaches is reported separately. For large rooms the sampling step is coarsened automatically so that the work (points x speakers) stays under a budget of about 1.5 million.
+
+**Limitations**: only ceiling full-range speakers are supported. Layout is refused when the ceiling is less than 30 cm above ear level, because the 0.1 m distance floor of the SPL calculation would make the radius differ from its definition. Surface/box speakers (which need an aiming design) and subwoofers (180 degree directivity, so the coverage-radius idea does not apply) are excluded. The polygon gap filling is greedy and does not guarantee a minimal speaker count.

@@ -1,10 +1,25 @@
 import React from 'react';
 import Icon from '../assets/icons.jsx';
 import Acoustics from '../acoustics.js';
+import { isAutoLayoutModel } from '../utils/autoLayout.js';
 
 const h = React.createElement;
 
-export const RoomPanel = ({ project, updProj, updZone, addZone, deleteZone, actZone, setActZone, disp, setDisp, selSpk, setSelSpk, library, probeValue }) => {
+// 配置密度の選択肢。説明は Yamaha CISSCA の定義に基づく(間隔は -6dB 半径 r の倍率)。
+const DENSITY_OPTIONS = [
+    { value: 'x2', label: '2.0x Edge-to-Edge', desc: 'Spacing 4.0 r. Most economical; level varies noticeably (BGM).' },
+    { value: 'x1.4', label: '1.4x Edge-to-Edge', desc: 'Spacing 2.8 r. Fewer speakers than Edge-to-Edge (BGM).' },
+    { value: 'e2e', label: 'Edge-to-Edge', desc: 'Spacing 2.0 r. -6 dB areas of adjacent speakers touch (Yamaha standard).' },
+    { value: 'maxOverlap', label: 'Maximum Overlap', desc: 'Spacing 1.0 r. The -6 dB point meets the adjacent speaker axis; highest level (speech).' }
+];
+
+export const RoomPanel = ({ project, updProj, updZone, addZone, deleteZone, actZone, setActZone, disp, setDisp, selSpk, setSelSpk, library, probeValue, selModel, onAutoLayout, onClearAutoLayout, autoCountFor }) => {
+    const [al, setAl] = React.useState({ model: '', mode: 'e2e', pattern: 'square', replaceManual: false });
+    const ceilingModels = (library || []).filter(isAutoLayoutModel);
+    // 選択中の機種が天井型ならそれを、そうでなければ最初の天井型を既定にする
+    const alModel = ceilingModels.some(m => m.Model === al.model) ? al.model
+        : (ceilingModels.some(m => m.Model === selModel) ? selModel : (ceilingModels[0]?.Model || ''));
+    const alDesc = DENSITY_OPTIONS.find(o => o.value === al.mode)?.desc || '';
     const z = project.zones.find(z => z.id === actZone);
     const s = project.speakers.find(s => s.id === selSpk);
     const m = s ? library.find(l => l.Model === s.model) : null;
@@ -182,6 +197,30 @@ export const RoomPanel = ({ project, updProj, updZone, addZone, deleteZone, actZ
                 }
             })),
             project.zones.length > 1 && h('button', { className: 'btn-primary', style: { backgroundColor: 'var(--danger-color)', width: '100%', marginTop: '12px' }, onClick: () => deleteZone(z.id) }, Icon('trash'), ' Delete Zone')
+        ),
+        !s && z && h('div', { className: 'settings-group' },
+            h('h3', null, 'Auto Layout'),
+            ceilingModels.length === 0
+                ? h('div', { style: { fontSize: '0.8rem', opacity: 0.8 } }, 'Add a ceiling speaker to the library to use auto layout.')
+                : [
+                    h('div', { key: 'm', className: 'input-field' }, h('label', null, 'Speaker Model'),
+                        h('select', { value: alModel, onChange: e => setAl({ ...al, model: e.target.value }) },
+                            ceilingModels.map(m => h('option', { key: m.Model, value: m.Model }, m.Model)))),
+                    h('div', { key: 'd', className: 'input-field' }, h('label', null, 'Density'),
+                        h('select', { value: al.mode, onChange: e => setAl({ ...al, mode: e.target.value }) },
+                            DENSITY_OPTIONS.map(o => h('option', { key: o.value, value: o.value }, o.label))),
+                        h('div', { style: { fontSize: '0.7rem', opacity: 0.7, marginTop: '4px', lineHeight: 1.4 } }, alDesc)),
+                    h('div', { key: 'p', className: 'input-field' }, h('label', null, 'Basic Pattern'),
+                        h('div', { className: 'toggle-group' },
+                            h('button', { className: al.pattern === 'square' ? 'active' : '', onClick: () => setAl({ ...al, pattern: 'square' }) }, 'Square'),
+                            h('button', { className: al.pattern === 'staggered' ? 'active' : '', onClick: () => setAl({ ...al, pattern: 'staggered' }) }, 'Staggered'))),
+                    h('label', { key: 'r', style: { display: 'flex', gap: '8px', alignItems: 'center', fontSize: '0.75rem', margin: '8px 0', cursor: 'pointer' } },
+                        h('input', { type: 'checkbox', checked: al.replaceManual, onChange: e => setAl({ ...al, replaceManual: e.target.checked }) }),
+                        'Also replace manually placed speakers in this zone'),
+                    h('button', { key: 'g', className: 'btn-primary', style: { width: '100%', justifyContent: 'center' }, onClick: () => onAutoLayout(z.id, { model: alModel, mode: al.mode, pattern: al.pattern, replaceManual: al.replaceManual }) }, Icon('speaker'), ' Generate Layout')
+                ],
+            // 対象機種がライブラリから無くなっても、残っている自動配置は消せるようにする
+            autoCountFor(z.id) > 0 && h('button', { className: 'btn-secondary', style: { width: '100%', justifyContent: 'center', marginTop: '8px' }, onClick: () => onClearAutoLayout(z.id) }, Icon('trash'), ' Clear Auto Layout (' + autoCountFor(z.id) + ')')
         )
     );
 };
