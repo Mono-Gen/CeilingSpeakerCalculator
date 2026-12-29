@@ -1,4 +1,9 @@
+/*
+ * 色の値は、この :root だけに書く(ヒートマップの配色は utils/palette.js)。ほかの場所では var(--名前) で使う。
+ * 名前は役割で付ける。今は同じ色でも、役割が違えば分けておく(テーマごとに別の値が必要になるため)。
+ */
 :root {
+    /* 面・文字・線 */
     --bg-color: #020617;
     --sidebar-bg: #0f172a;
     --accent-color: #38bdf8;
@@ -6,6 +11,64 @@
     --border-color: #334155;
     --text-primary: #f8fafc;
     --text-secondary: #94a3b8;
+    --text-on-accent: #fff;
+    --surface-overlay: rgba(15, 23, 42, 0.85); /* 図面の上に重ねる情報の背景 */
+    --surface-card: rgba(255, 255, 255, 0.03);
+    --surface-item: rgba(255, 255, 255, 0.02);
+    --surface-code: rgba(255, 255, 255, 0.08);
+    --divider-subtle: rgba(255, 255, 255, 0.05);
+    --border-subtle: rgba(255, 255, 255, 0.1);
+    --accent-soft: rgba(56, 189, 248, 0.1);
+    --accent-faint: rgba(56, 189, 248, 0.05);
+    --startup-scrim: rgba(2, 6, 23, 0.8);
+    --modal-scrim: rgba(0, 0, 0, 0.7);
+    --panel-shadow: rgba(0, 0, 0, 0.5);
+
+    /* ボタン */
+    --btn-accent-bg: #6366f1;
+    --btn-danger-bg: #ef4444;
+    --btn-hover-bg: rgba(148, 163, 184, 0.12);
+
+    /* 状態の表示 */
+    --unsaved-text: #f59e0b;
+    --unsaved-bg: rgba(245, 158, 11, 0.18);
+    --unsaved-border: rgba(245, 158, 11, 0.5);
+    --note-text: #facc15;
+
+    /* 通知 */
+    --toast-text: #ffffff;
+    --toast-border: rgba(255, 255, 255, 0.08);
+    --toast-shadow: rgba(0, 0, 0, 0.4);
+    --toast-success-bg: rgba(16, 185, 129, 0.85);
+    --toast-success-border: rgba(16, 185, 129, 0.2);
+    --toast-error-bg: rgba(239, 68, 68, 0.85);
+    --toast-error-border: rgba(239, 68, 68, 0.2);
+    --toast-info-bg: rgba(59, 130, 246, 0.85);
+    --toast-info-border: rgba(59, 130, 246, 0.2);
+
+    /* 説明文の囲み */
+    --alert-neutral-border: #64748b;
+    --alert-neutral-bg: rgba(100, 116, 139, 0.08);
+    --alert-note-border: #3b82f6;
+    --alert-note-bg: rgba(59, 130, 246, 0.08);
+    --alert-tip-border: #10b981;
+    --alert-tip-bg: rgba(16, 185, 129, 0.08);
+    --alert-important-border: #a855f7;
+    --alert-important-bg: rgba(168, 85, 247, 0.08);
+    --alert-warning-border: #f59e0b;
+    --alert-warning-bg: rgba(245, 158, 11, 0.08);
+
+    /* 図面 */
+    --canvas-bg: #000;
+
+    /* 印刷(テーマに関係なく、白地に黒) */
+    --print-bg: #fff;
+    --print-text: #000;
+    --print-rule: #000;
+    --print-report-head: #f8fafc;
+    --print-canvas-border: #eee;
+    --print-legend-bg: rgba(255, 255, 255, 0.9);
+    --print-legend-border: #ddd;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -46,7 +109,7 @@ body {
 .version-badge {
     font-size: 0.7rem;
     background-color: var(--accent-color);
-    color: white;
+    color: var(--text-on-accent);
     padding: 1px 6px;
     border-radius: 4px;
     font-weight: 600;
@@ -79,7 +142,7 @@ body {
 
 .interaction-toggle button.active {
     background-color: var(--accent-color);
-    color: white;
+    color: var(--text-on-accent);
 }
 
 .divider {
@@ -91,7 +154,7 @@ body {
 
 .btn-primary {
     background-color: var(--accent-color);
-    color: white;
+    color: var(--text-on-accent);
     border: none;
     padding: 8px 12px;
     border-radius: 6px;
@@ -110,23 +173,23 @@ body {
 /* 未保存の変更があるときのバッジ */
 .unsaved-badge {
     font-size: 0.7rem;
-    background-color: rgba(245, 158, 11, 0.18);
-    color: #f59e0b;
-    border: 1px solid rgba(245, 158, 11, 0.5);
+    background-color: var(--unsaved-bg);
+    color: var(--unsaved-text);
+    border: 1px solid var(--unsaved-border);
     padding: 1px 6px;
     border-radius: 4px;
     font-weight: 600;
 }
 
-.btn-accent { background-color: #6366f1; }
-.btn-danger { background-color: #ef4444; padding: 0 12px; min-width: 40px; justify-content: center; }
+.btn-accent { background-color: var(--btn-accent-bg); }
+.btn-danger { background-color: var(--btn-danger-bg); padding: 0 12px; min-width: 40px; justify-content: center; }
 
 /* ボタン共通: ホバー・キーボードフォーカス・無効状態 */
 .btn-primary, .btn-secondary {
     transition: filter 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, transform 0.05s ease;
 }
 .btn-primary:hover { filter: brightness(1.12); }
-.btn-secondary:hover { background-color: rgba(148, 163, 184, 0.12); border-color: var(--text-secondary); }
+.btn-secondary:hover { background-color: var(--btn-hover-bg); border-color: var(--text-secondary); }
 .btn-primary:active, .btn-secondary:active { transform: translateY(1px); }
 .btn-primary:focus-visible, .btn-secondary:focus-visible,
 .sidebar-tabs button:focus-visible, .interaction-toggle button:focus-visible {
@@ -181,7 +244,7 @@ body {
 }
 
 .sidebar-tabs button.active {
-    background-color: rgba(56, 189, 248, 0.1);
+    background-color: var(--accent-soft);
     color: var(--accent-color);
 }
 
@@ -193,7 +256,7 @@ body {
 
 .app-canvas-container {
     flex: 1;
-    background-color: #000;
+    background-color: var(--canvas-bg);
     position: relative;
     overflow: hidden;
     display: flex;
@@ -201,7 +264,7 @@ body {
 
 .settings-group {
     margin-bottom: 20px;
-    border-bottom: 1px solid rgba(255,255,255,0.05);
+    border-bottom: 1px solid var(--divider-subtle);
     padding-bottom: 16px;
 }
 
@@ -256,11 +319,11 @@ input[type="number"] {
 
 .zone-item.active {
     border-color: var(--accent-color);
-    background: rgba(56, 189, 248, 0.1);
+    background: var(--accent-soft);
 }
 
 .speaker-card {
-    background: rgba(255, 255, 255, 0.03);
+    background: var(--surface-card);
     border: 1px solid var(--border-color);
     border-radius: 6px;
     padding: 10px;
@@ -270,7 +333,7 @@ input[type="number"] {
 
 .speaker-card.selected {
     border-color: var(--accent-color);
-    background: rgba(56, 189, 248, 0.05);
+    background: var(--accent-faint);
 }
 
 .toggle-group {
@@ -292,14 +355,14 @@ input[type="number"] {
 
 .toggle-group button.active {
     background: var(--accent-color);
-    color: white;
+    color: var(--text-on-accent);
 }
 
 .probe-info {
     position: absolute;
     top: 16px;
     left: 16px;
-    background: rgba(15, 23, 42, 0.85);
+    background: var(--surface-overlay);
     backdrop-filter: blur(4px);
     padding: 12px;
     border-radius: 8px;
@@ -318,7 +381,7 @@ input[type="number"] {
 .startup-pane {
     position: absolute;
     top: 0; left: 0; right: 0; bottom: 0;
-    background: rgba(2, 6, 23, 0.8);
+    background: var(--startup-scrim);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -333,7 +396,7 @@ input[type="number"] {
     width: 90%;
     max-width: 500px;
     padding: 24px;
-    box-shadow: 0 10px 25px -5px rgba(0,0,0,0.5);
+    box-shadow: 0 10px 25px -5px var(--panel-shadow);
 }
 
 .recent-list h3 {
@@ -345,7 +408,7 @@ input[type="number"] {
 }
 
 .recent-item {
-    background: rgba(255,255,255,0.02);
+    background: var(--surface-item);
     border: 1px solid var(--border-color);
     border-radius: 6px;
     padding: 12px;
@@ -356,7 +419,7 @@ input[type="number"] {
 
 .recent-item:hover {
     border-color: var(--accent-color);
-    background: rgba(56, 189, 248, 0.05);
+    background: var(--accent-faint);
 }
 
 .path-title {
@@ -377,7 +440,7 @@ input[type="number"] {
 .modal-overlay {
     position: fixed;
     top: 0; left: 0; right: 0; bottom: 0;
-    background: rgba(0,0,0,0.7);
+    background: var(--modal-scrim);
     z-index: 1000;
     display: flex;
     align-items: center;
@@ -391,7 +454,7 @@ input[type="number"] {
     border-radius: 12px;
     width: 90%;
     max-width: 600px;
-    box-shadow: 0 20px 25px -5px rgba(0,0,0,0.5);
+    box-shadow: 0 20px 25px -5px var(--panel-shadow);
     display: flex;
     flex-direction: column;
 }
@@ -415,25 +478,25 @@ input[type="number"] {
 .modal-body p { margin-bottom: 12px; font-size: 0.8rem; }
 .modal-body ul { margin-left: 20px; margin-bottom: 12px; font-size: 0.8rem; }
 .modal-body li { margin-bottom: 4px; }
-.modal-body code { background: rgba(255,255,255,0.08); padding: 2px 4px; border-radius: 4px; font-size: 0.75rem; }
+.modal-body code { background: var(--surface-code); padding: 2px 4px; border-radius: 4px; font-size: 0.75rem; }
 
 /* --- Print Styles --- */
 @media print {
-    body { background: #fff !important; color: #000 !important; height: auto !important; overflow: visible !important; }
+    body { background: var(--print-bg) !important; color: var(--print-text) !important; height: auto !important; overflow: visible !important; }
     .no-print { display: none !important; }
-    .app-container { display: block !important; background: #fff !important; height: auto !important; padding: 0 !important; }
+    .app-container { display: block !important; background: var(--print-bg) !important; height: auto !important; padding: 0 !important; }
     .app-header { display: none !important; }
     .app-main { display: block !important; height: auto !important; }
     .app-sidebar { display: none !important; }
     .app-canvas-container { 
         width: 100% !important; height: auto !important; 
-        background: #fff !important; border: none !important; box-shadow: none !important;
+        background: var(--print-bg) !important; border: none !important; box-shadow: none !important;
         page-break-after: avoid; margin-bottom: 20px;
         padding: 0 !important;
     }
     canvas { 
         width: 100% !important; height: auto !important; max-height: 23cm !important; 
-        object-fit: contain !important; border: 1px solid #eee;
+        object-fit: contain !important; border: 1px solid var(--print-canvas-border);
     }
     .probe-info { display: none !important; }
     .print-only { display: block !important; }
@@ -441,22 +504,22 @@ input[type="number"] {
     .report-table { 
         width: calc(100% - 2px) !important; border-collapse: collapse !important; 
         margin: 20px 1px 0 1px !important; font-size: 0.8rem !important; 
-        color: #000 !important; table-layout: auto !important;
-        border: 1px solid #000 !important;
+        color: var(--print-text) !important; table-layout: auto !important;
+        border: 1px solid var(--print-rule) !important;
     }
-    .report-table th, .report-table td { border: 1px solid #000 !important; padding: 10px 8px !important; text-align: left !important; }
-    .report-table th { background-color: #f8fafc !important; font-weight: bold !important; }
+    .report-table th, .report-table td { border: 1px solid var(--print-rule) !important; padding: 10px 8px !important; text-align: left !important; }
+    .report-table th { background-color: var(--print-report-head) !important; font-weight: bold !important; }
     
-    h1, h2, h3 { color: #000 !important; margin-top: 0; }
+    h1, h2, h3 { color: var(--print-text) !important; margin-top: 0; }
     .print-only h1 { 
         font-size: 1.8rem !important; text-transform: uppercase !important; letter-spacing: 1px !important;
     }
     .heatmap-legend { 
         display: flex !important; position: absolute !important; right: 20px !important; top: 50% !important;
         transform: translateY(-50%) !important; flex-direction: row !important;
-        background: rgba(255, 255, 255, 0.9) !important; border: 1px solid #ddd !important;
+        background: var(--print-legend-bg) !important; border: 1px solid var(--print-legend-border) !important;
         padding: 10px 8px !important; align-items: center !important; 
-        color: #000 !important; border-radius: 8px !important;
+        color: var(--print-text) !important; border-radius: 8px !important;
     }
     .legend-bar { 
         width: 12px !important; height: 150px !important; 
@@ -468,7 +531,7 @@ input[type="number"] {
     .legend-labels { 
         width: auto !important; height: 150px !important; 
         flex-direction: column !important; justify-content: space-between !important;
-        margin-left: 4px !important; color: #000 !important; font-size: 0.65rem !important;
+        margin-left: 4px !important; color: var(--print-text) !important; font-size: 0.65rem !important;
     }
     .app-canvas-container { 
         break-before: page !important; 
@@ -485,8 +548,8 @@ input[type="number"] {
     padding: 4px 10px;
     border-radius: 6px;
     font-size: 0.7rem;
-    color: #facc15;
-    background: rgba(15, 23, 42, 0.85);
+    color: var(--note-text);
+    background: var(--surface-overlay);
     pointer-events: none;
 }
 .heatmap-legend {
@@ -494,10 +557,10 @@ input[type="number"] {
     right: 20px;
     top: 50%;
     transform: translateY(-50%);
-    background: rgba(15, 23, 42, 0.85);
+    background: var(--surface-overlay);
     padding: 12px 8px;
     border-radius: 8px;
-    border: 1px solid rgba(255,255,255,0.1);
+    border: 1px solid var(--border-subtle);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -507,8 +570,7 @@ input[type="number"] {
 .legend-bar {
     width: 12px;
     height: 150px;
-    /* 実際のグラデーションは App.jsx がパレット定義(utils/palette.js)から生成してインラインで指定する */
-    background: linear-gradient(to bottom, #8f1d00, #f9a521, #86fe44, #28bbec, #4a4ae0);
+    /* グラデーションは App.jsx がパレット定義(utils/palette.js)から生成してインラインで指定する */
     border-radius: 4px;
     margin: 4px 0;
 }
@@ -541,13 +603,13 @@ input[type="number"] {
     max-width: 400px;
     padding: 14px 20px;
     border-radius: 8px;
-    color: #ffffff;
+    color: var(--toast-text);
     font-weight: 500;
     font-size: 0.85rem;
-    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 10px 25px -5px var(--toast-shadow), 0 8px 10px -6px var(--toast-shadow);
     backdrop-filter: blur(12px) saturate(180%);
     -webkit-backdrop-filter: blur(12px) saturate(180%);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--toast-border);
     display: flex;
     align-items: center;
     line-height: 1.4;
@@ -555,18 +617,18 @@ input[type="number"] {
 }
 
 .toast-success {
-    background: rgba(16, 185, 129, 0.85); /* Emerald Green */
-    border-color: rgba(16, 185, 129, 0.2);
+    background: var(--toast-success-bg); /* Emerald Green */
+    border-color: var(--toast-success-border);
 }
 
 .toast-error {
-    background: rgba(239, 68, 68, 0.85); /* Crimson Red */
-    border-color: rgba(239, 68, 68, 0.2);
+    background: var(--toast-error-bg); /* Crimson Red */
+    border-color: var(--toast-error-border);
 }
 
 .toast-info {
-    background: rgba(59, 130, 246, 0.85); /* Royal Blue */
-    border-color: rgba(59, 130, 246, 0.2);
+    background: var(--toast-info-bg); /* Royal Blue */
+    border-color: var(--toast-info-border);
 }
 
 @keyframes toast-fade-in {
@@ -587,33 +649,33 @@ input[type="number"] {
     border-radius: 6px;
     font-size: 0.8rem;
     line-height: 1.5;
-    border-left: 4px solid #64748b;
-    background: rgba(100, 116, 139, 0.08);
+    border-left: 4px solid var(--alert-neutral-border);
+    background: var(--alert-neutral-bg);
 }
 
 .alert-blockquote {
-    border-left-color: #64748b;
-    background: rgba(100, 116, 139, 0.08);
+    border-left-color: var(--alert-neutral-border);
+    background: var(--alert-neutral-bg);
     font-style: italic;
     color: var(--text-secondary);
 }
 
 .alert-note {
-    border-left-color: #3b82f6; /* Blue */
-    background: rgba(59, 130, 246, 0.08);
+    border-left-color: var(--alert-note-border); /* Blue */
+    background: var(--alert-note-bg);
 }
 
 .alert-tip {
-    border-left-color: #10b981; /* Green */
-    background: rgba(16, 185, 129, 0.08);
+    border-left-color: var(--alert-tip-border); /* Green */
+    background: var(--alert-tip-bg);
 }
 
 .alert-important {
-    border-left-color: #a855f7; /* Purple */
-    background: rgba(168, 85, 247, 0.08);
+    border-left-color: var(--alert-important-border); /* Purple */
+    background: var(--alert-important-bg);
 }
 
 .alert-warning {
-    border-left-color: #f59e0b; /* Orange */
-    background: rgba(245, 158, 11, 0.08);
+    border-left-color: var(--alert-warning-border); /* Orange */
+    background: var(--alert-warning-bg);
 }
