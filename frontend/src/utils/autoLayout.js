@@ -21,6 +21,9 @@ const MIN_ZONE_DIM = 0.1;
 export const MIN_THROW_HEIGHT = 0.3;
 // 評価(evaluateLayout)の計算量の上限(受聴点数 × スピーカー数)。大きな部屋で UI が止まらないようにする
 const EVAL_BUDGET = 1.5e6;
+// 評価で行う壁との判定回数の上限(受聴点数 × スピーカー数 × 頂点数)。頂点の多い部屋で UI が止まらないようにする。
+// 1 回あたり約 3ns(実測)なので、上限いっぱいで約 0.6 秒。頂点が 133 個までの部屋では、EVAL_BUDGET の方が先に効く
+const EVAL_WALL_BUDGET = 2e8;
 // 遮蔽による無音域の検出に使う標本点数の目安(距離判定は軽いので多めに取る)
 const SHADOW_SAMPLE_BUDGET = 60000;
 // 浮動小数点の誤差(回転後の壁距離の厳密比較などで、境界上の点が落ちるのを防ぐ)
@@ -284,6 +287,9 @@ export const mergeAutoLayout = (speakers, placed, zone, zoneId, replaceManual) =
     return [...keep, ...placed];
 };
 
+// 辺 ab(水平でない)の、高さ y での x 座標
+const xOnEdge = (a, b, y) => a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y);
+
 // 多角形の内側の点を1つ返す。頂点の高さの間に水平線を引き、内側になる最も長い区間の中央を使う。
 const interiorPoint = (vertices) => {
     const ys = [...new Set(vertices.map(v => v.y))].sort((a, b) => a - b);
@@ -293,7 +299,7 @@ const interiorPoint = (vertices) => {
         const cross = [];
         for (let i = 0, j = vertices.length - 1; i < vertices.length; j = i++) {
             const a = vertices[j], b = vertices[i];
-            if ((a.y > y) !== (b.y > y)) cross.push(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
+            if ((a.y > y) !== (b.y > y)) cross.push(xOnEdge(a, b, y));
         }
         cross.sort((a, b) => a - b);
         for (let i = 0; i + 1 < cross.length; i += 2) {
@@ -304,10 +310,152 @@ const interiorPoint = (vertices) => {
     return best;
 };
 
+// 高さ y の水平線上で、x 以左にある辺の数が奇数なら、x のすぐ右は部屋の内側
+const insideAtLeft = (vertices, x, y) => {
+    let inside = false;
+    for (let i = 0, j = vertices.length - 1; i < vertices.length; j = i++) {
+        const a = vertices[j], b = vertices[i];
+        if ((a.y > y) !== (b.y > y) && xOnEdge(a, b, y) <= x) inside = !inside;
+    }
+    return inside;
+};
+
+// 交点や領域を 1 つ作って並べる手間。壁との判定の回数に換算した目安
+const ITEM_COST = 40;
+
+// 升目の内部を通る辺を、升目ごとに集める。升目の縁に重なるだけの辺は、升目を分けないので数えない。
+// spend が打ち切ったら null を返す。
+const edgesByCell = (vertices, { minX, minY, cw, ch, cols, rows }, spend) => {
+    const map = new Map();
+    const tx = cw * EPS, ty = ch * EPS;
+    const clampIndex = (v, n) => Math.max(0, Math.min(n - 1, Math.floor(v)));
+    for (let i = 0; i < vertices.length; i++) {
+        const p = vertices[i], q = vertices[(i + 1) % vertices.length];
+        const [a, b] = p.y <= q.y ? [p, q] : [q, p];
+        for (let r = clampIndex((a.y - minY) / ch - EPS, rows); r <= clampIndex((b.y - minY) / ch, rows); r++) {
+            const lo = Math.max(a.y, minY + r * ch + ty), hi = Math.min(b.y, minY + (r + 1) * ch - ty);
+            if (lo > hi) continue;
+            const x1 = a.y === b.y ? a.x : xOnEdge(a, b, lo), x2 = a.y === b.y ? b.x : xOnEdge(a, b, hi);
+            const left = Math.min(x1, x2), right = Math.max(x1, x2);
+            for (let c = clampIndex((left - minX) / cw - EPS, cols); c <= clampIndex((right - minX) / cw, cols); c++) {
+                if (right <= minX + c * cw + tx || left >= minX + (c + 1) * cw - tx) continue;
+                if (!spend(ITEM_COST)) return null;
+                const key = c * rows + r;
+                if (map.has(key)) map.get(key).push([a, b]); else map.set(key, [[a, b]]);
+            }
+        }
+    }
+    return map;
+};
+
+// 壁が通る升目を、部屋の内側でつながった領域に分け、領域ごとに標本を 1 点ずつ返す(重み = 升目に対する面積の割合)。
+// 辺の端点と、辺が升目の左右の縁を横切る高さで水平に切ると、切った帯の中の各区間は台形になり、
+// 「中央の高さでの幅 × 帯の高さ」が面積に、中央の点が必ず内側になる。
+// (辺どうしが交差する図形では、交差のある升目だけ面積が近似になる。標本は内側のまま)
+const splitCell = (vertices, edges, x0, y0, cw, ch, spend) => {
+    const x1 = x0 + cw, y1 = y0 + ch;
+    const cuts = [y0, y1];
+    const addCut = (y) => { if (y > y0 && y < y1) cuts.push(y); };
+    for (const [a, b] of edges) {
+        addCut(a.y); addCut(b.y);
+        if (a.x === b.x || a.y === b.y) continue;
+        for (const x of [x0, x1]) {
+            const t = (x - a.x) / (b.x - a.x);
+            if (t > 0 && t < 1) addCut(a.y + t * (b.y - a.y));
+        }
+    }
+    cuts.sort((a, b) => a - b);
+
+    // 左の縁に重なる壁(edgesByCell が除いたもの)は、丸め誤差で縁の右に出ていても、縁より左にあるとみなす。
+    // どちらにも数えないと、部屋の内と外が逆になる
+    const border = x0 + cw * EPS;
+    const clip = (x) => Math.max(x0, Math.min(x1, x));
+    const cx = x0 + cw / 2, cy = y0 + ch / 2;
+    const regions = [];
+    let above = [];
+    for (let k = 0; k + 1 < cuts.length; k++) {
+        const top = cuts[k], bottom = cuts[k + 1];
+        if (bottom - top <= ch * EPS) continue; // 丸め誤差の帯。上下の帯は、つながっているものとして扱う
+        const y = (top + bottom) / 2;
+        // 帯を横切る辺を左から並べる。両端が部屋の内側なら、升目の縁(edge なし)で区間を閉じる
+        const cross = [];
+        for (const [a, b] of edges) {
+            if ((a.y > y) === (b.y > y)) continue;
+            const x = xOnEdge(a, b, y);
+            if (x > border && x < x1) cross.push({ x, edge: [a, b] });
+        }
+        if (!spend(vertices.length + edges.length + ITEM_COST * (cross.length + 1) * (above.length + 1))) return null;
+        cross.sort((p, q) => p.x - q.x);
+        if (insideAtLeft(vertices, border, y)) cross.unshift({ x: x0, edge: null });
+        if (cross.length % 2 === 1) cross.push({ x: x1, edge: null });
+        const row = [];
+        for (let i = 0; i + 1 < cross.length; i += 2) {
+            const l = cross[i], r = cross[i + 1];
+            const left = l.x, right = r.x;
+            if (right - left <= cw * EPS) continue;
+            const at = (p, yy) => (p.edge ? clip(xOnEdge(p.edge[0], p.edge[1], yy)) : p.x);
+            const span = (yy) => [at(l, yy), at(r, yy)];
+            const area = (right - left) * (bottom - top);
+            const region = { area, best: area, x: (left + right) / 2, y, merged: null };
+            // 升目の中心が内側にあれば、それを標本にする(壁の無い升目と同じ取り方)
+            if (cy >= top && cy <= bottom) {
+                const [cl, cr] = span(cy);
+                if (cx > cl && cx < cr && Acoustics.isPointInPolygon(cx, cy, vertices)) { region.best = Infinity; region.x = cx; region.y = cy; }
+            }
+            regions.push(region);
+            // 1 つ上の帯と、境目の高さで重なっていれば、同じ領域にまとめる
+            const [tl, tr] = span(top);
+            for (const p of above) {
+                if (Math.min(tr, p.bottom[1]) - Math.max(tl, p.bottom[0]) > cw * EPS) mergeRegions(region, p.region);
+            }
+            row.push({ region, bottom: span(bottom) });
+        }
+        above = row;
+    }
+    return regions.filter(r => !r.merged && r.area > cw * ch * EPS)
+        .map(r => ({ x: r.x, y: r.y, weight: r.area / (cw * ch) }));
+};
+
+const rootRegion = (r) => { while (r.merged) r = r.merged; return r; };
+
+// 2 つの領域を 1 つにまとめる。標本の位置は、より大きい台形のものを残す。
+const mergeRegions = (p, q) => {
+    const a = rootRegion(p), b = rootRegion(q);
+    if (a === b) return;
+    const [keep, gone] = a.best >= b.best ? [a, b] : [b, a];
+    keep.area += gone.area;
+    gone.merged = keep;
+};
+
+// 升目ごとの標本点と重みを作る。標本が maxSamples を超えるか、spend が打ち切ったら null を返す。
+const sampleCells = (vertices, grid, maxSamples, spend) => {
+    const { minX, minY, cw, ch, cols, rows } = grid;
+    const walls = edgesByCell(vertices, grid, spend);
+    if (!walls) return null;
+    const samples = [];
+    for (let c = 0; c < cols; c++) {
+        for (let r = 0; r < rows; r++) {
+            const edges = walls.get(c * rows + r);
+            if (edges) {
+                const parts = splitCell(vertices, edges, minX + c * cw, minY + r * ch, cw, ch, spend);
+                if (!parts) return null;
+                for (const p of parts) samples.push(p);
+            } else {
+                const x = minX + (c + 0.5) * cw, y = minY + (r + 0.5) * ch;
+                if (Acoustics.isPointInPolygon(x, y, vertices)) samples.push({ x, y, weight: 1 });
+            }
+            if (samples.length > maxSamples) return null;
+        }
+    }
+    return samples;
+};
+
 /**
  * 配置の品質を、アプリ本体の計算エンジン(getContribution + 壁による遮蔽)で評価する。
  * 空間標準偏差・P95-P05・カバー率(遮蔽を考慮)・無音域の割合で、モード比較や回帰テストに使える。
- * 計算量(受聴点数 × スピーカー数)は必ず budget 以下になるよう、刻みを自動で粗くする。
+ * 標本は升目ごとに取り、升目と部屋が重なる面積で重み付けする。升目より細い枝も、面積の分だけ結果に反映される。
+ * 計算量は、受聴点数 × スピーカー数が budget 以下、さらに頂点数を掛けた値が EVAL_WALL_BUDGET 以下になるよう、
+ * 刻みを自動で粗くする(どちらも、標本が 1 点のときは超えることがある)。
  *
  * @param {object} p
  * @param {{x:number,y:number}[]} p.vertices ゾーンの頂点
@@ -316,36 +464,51 @@ const interiorPoint = (vertices) => {
  * @param {number} p.height 天井高(m) / p.earLevel 耳の高さ(m)
  */
 export const evaluateLayout = ({ vertices, speakers, library, height, earLevel, step = 0.25, frequency = 'broadband', radius = null, budget = EVAL_BUDGET }) => {
-    const xs = vertices.map(v => v.x), ys = vertices.map(v => v.y);
-    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+    const { minX, minY, maxX, maxY } = Acoustics.getBoundingBox(vertices);
     const bw = maxX - minX, bh = maxY - minY;
     const n = Math.max(1, speakers.length);
+    const maxSamples = Math.max(1, Math.floor(Math.min(budget, EVAL_WALL_BUDGET / vertices.length) / n));
 
     // 各軸の標本数は整数に切り上がるため、面積だけで刻みを決めると上限を超える。実際の標本数で確かめて粗くする。
     const axisCount = (len, e) => Math.max(1, Math.ceil(len / e - 1e-9));
-    let eff = Math.max(step, Math.sqrt((bw * bh * n) / budget));
-    for (let i = 0; i < 200 && axisCount(bw, eff) * axisCount(bh, eff) * n > budget; i++) eff *= 1.1;
+    let eff = Math.max(step, Math.sqrt((bw * bh) / maxSamples));
+    while (axisCount(bw, eff) * axisCount(bh, eff) > maxSamples) eff *= 1.1;
 
-    // 各軸を等分した升目の中心を標本にする。刻みより狭い軸でも必ず 1 列は取れ、どの標本も同じ面積を代表する。
-    const cols = axisCount(bw, eff), rows = axisCount(bh, eff);
-    const points = [];
-    for (let i = 0; i < cols; i++) {
-        const x = minX + (i + 0.5) * bw / cols;
-        for (let j = 0; j < rows; j++) {
-            const y = minY + (j + 0.5) * bh / rows;
-            if (Acoustics.isPointInPolygon(x, y, vertices)) points.push({ x, y });
+    // 各軸を等分した升目に分ける。刻みより狭い軸でも必ず 1 列は取れる。
+    const gridFor = (e) => {
+        const cols = axisCount(bw, e), rows = axisCount(bh, e);
+        return { minX, minY, cols, rows, cw: bw / cols, ch: bh / rows };
+    };
+    // 壁が通る升目を分ける手間(調べる辺の数)にも、作り直しを含めた合計の上限を設ける。
+    // 升目の中心の内外判定は、升目 × 頂点数が maxSamples の決め方で既に上限内なので、ここでは数えない
+    let work = 0;
+    const spend = (cost) => { work += cost; return work <= EVAL_WALL_BUDGET; };
+    let points = null;
+    for (let e = eff; ; e *= 1.5) {
+        const grid = gridFor(e);
+        points = sampleCells(vertices, grid, maxSamples, spend);
+        if (points) eff = e;
+        if (points || work > EVAL_WALL_BUDGET || grid.cols * grid.rows === 1) break;
+    }
+    // 形が複雑すぎて面積を求めきれない場合は、升目の中心だけを使う
+    if (!points) {
+        const { cols, rows, cw, ch } = gridFor(eff);
+        points = [];
+        for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
+            const x = minX + (c + 0.5) * cw, y = minY + (r + 0.5) * ch;
+            if (Acoustics.isPointInPolygon(x, y, vertices)) points.push({ x, y, weight: 1 });
         }
     }
-    // 多角形が升目の間に収まり、標本が 1 点も取れない場合は、内側の 1 点を使う
+    // 標本が 1 点も取れない場合は、内側の 1 点を使う
     if (points.length === 0) {
         const p = interiorPoint(vertices);
-        if (p) points.push(p);
+        if (p) points.push({ ...p, weight: 1 });
     }
 
     const active = speakers.filter(s => s.enabled !== false);
     const levels = [];
-    let covered = 0;
-    for (const { x, y } of points) {
+    let covered = 0, area = 0;
+    for (const { x, y, weight } of points) {
         let anyCovers = false;
         const spls = speakers.map(s => {
             if (s.enabled === false) return -Infinity;
@@ -354,23 +517,29 @@ export const evaluateLayout = ({ vertices, speakers, library, height, earLevel, 
             const m = library.find(l => l.Model === s.model);
             return Acoustics.getContribution(s, m, x, y, height, earLevel, frequency);
         });
-        levels.push(Acoustics.sumSPL(spls));
-        if (anyCovers) covered++;
+        levels.push({ spl: Acoustics.sumSPL(spls), weight });
+        area += weight;
+        if (anyCovers) covered += weight;
     }
-    const total = levels.length;
-    const finite = levels.filter(isFinite).sort((a, b) => a - b);
-    const m = finite.length;
-    const silent = total > 0 ? (total - m) / total : 0;
-    const base = { count: active.length, samples: total, evaluations: total * speakers.length, step: eff, silent };
-    if (m === 0) return { ...base, mean: -Infinity, stdDev: Infinity, spread90: Infinity, coverage: 0 };
-    const mean = finite.reduce((a, v) => a + v, 0) / m;
-    const stdDev = Math.sqrt(finite.reduce((a, v) => a + (v - mean) ** 2, 0) / m);
-    const p05 = finite[Math.floor(m * 0.05)], p95 = finite[Math.min(m - 1, Math.floor(m * 0.95))];
+    const finite = levels.filter(l => isFinite(l.spl)).sort((a, b) => a.spl - b.spl);
+    const heard = finite.reduce((a, l) => a + l.weight, 0);
+    // 加算の順序による丸め誤差を残さないよう、無音の割合は無音の標本から直接求める
+    const silent = area > 0 ? levels.reduce((a, l) => a + (isFinite(l.spl) ? 0 : l.weight), 0) / area : 0;
+    const base = { count: active.length, samples: levels.length, evaluations: levels.length * speakers.length, splitWork: work, step: eff, silent };
+    if (finite.length === 0) return { ...base, mean: -Infinity, stdDev: Infinity, spread90: Infinity, coverage: 0 };
+    const mean = finite.reduce((a, l) => a + l.spl * l.weight, 0) / heard;
+    const stdDev = Math.sqrt(finite.reduce((a, l) => a + l.weight * (l.spl - mean) ** 2, 0) / heard);
+    // 小さい方から面積を足していき、割合 q を初めて超える標本の値(重みが全て等しければ、floor(個数 × q) 番目と同じ)
+    const percentile = (q) => {
+        let sum = 0;
+        for (const l of finite) { sum += l.weight; if (sum > heard * q) return l.spl; }
+        return finite[finite.length - 1].spl;
+    };
     return {
         ...base,
         mean, stdDev,
-        spread90: p95 - p05,
+        spread90: percentile(0.95) - percentile(0.05),
         // 壁に遮られず、-6dB 円(半径 radius)の中に入る面積の割合。遮蔽された点・無効なスピーカーは覆わないとみなす。
-        coverage: radius !== null ? covered / total : null
+        coverage: radius !== null ? covered / area : null
     };
 };

@@ -84,7 +84,7 @@ With a zone selected (and no speaker selected), an **Auto Layout** group appears
 | Maximum Overlap | 1.0 r | One speaker's -6 dB point meets the adjacent speaker's axis; more speakers, but the highest and most even level (speech) |
 
 > [!NOTE]
-> *   After placement, a message shows the speaker count, spacing, coverage and SPL spread (sigma). A smaller sigma means more even sound.
+> *   After placement, a message shows the speaker count, spacing, coverage and SPL spread (sigma). A smaller sigma means more even sound. Coverage is a share of the room's floor area, and narrow branches and corridors count in proportion to their area.
 > *   Generated speakers behave like any other: drag them to fine-tune or delete them.
 > *   Yamaha's materials also list "Minimum Overlap" (a layout that removes the gaps), but they give no spacing value, so this tool does not offer it. To avoid gaps, use Maximum Overlap or adjust manually after generation.
 > *   A minimum clearance (up to 30 cm) is kept from the walls. If the room is too small for even one grid point, one speaker is placed at the point farthest from the walls. In L-shaped or U-shaped rooms, speakers are added to any area that walls would leave without sound.

@@ -326,3 +326,141 @@ test('升目の中心がすべて部屋の外になる形でも、部屋の内�
     assert.ok(ev.samples >= 1);
     assert.equal(ev.coverage, 1);
 });
+
+// ---- 升目より細い枝(標本点が枝を丸ごと外すと、カバー率が高く出る) ----
+const poly = (pts) => pts.map(([x, y]) => ({ x, y }));
+// 0.5m 四方の本体から、幅 0.1m の枝が伸びる、全長 20m の L 字
+const THIN_L = poly([[0, 0], [20, 0], [20, 0.1], [0.5, 0.1], [0.5, 0.5], [0, 0.5]]);
+// 2cm 間隔で数えたカバー率。評価の実装とは独立に、距離と視線だけで判定する
+const fineCoverage = (v, pts, radius, h = 0.02) => {
+    const bb = A.getBoundingBox(v);
+    let total = 0, covered = 0;
+    for (let x = bb.minX + h / 2; x < bb.maxX; x += h) for (let y = bb.minY + h / 2; y < bb.maxY; y += h) {
+        if (!A.isPointInPolygon(x, y, v)) continue;
+        total++;
+        if (pts.some(p => Math.hypot(p.x - x, p.y - y) <= radius && A.hasLineOfSight(p.x, p.y, x, y, v))) covered++;
+    }
+    return covered / total;
+};
+
+test('幅 0.1m の枝がある L 字でも、カバー率は細かく測った値と合う(100% と表示しない)', () => {
+    const pts = generateLayout(THIN_L, { radius: 1, mode: 'e2e' }).points;
+    const fine = fineCoverage(THIN_L, pts, 1);
+    assert.ok(fine < 0.8, `枝に覆われない部分が残る入力であること: ${fine}`);
+    const shown = evalLayout(THIN_L, pts, { radius: 1 }).coverage;
+    assert.ok(Math.abs(shown - fine) <= 0.05, `shown ${shown}, fine ${fine}`);
+});
+
+test('カバー率は、枝と本体の面積の比で決まる(手計算との比較)', () => {
+    // 半径 1m が覆うのは、本体の全部(0.25㎡)と、枝の x=0.5〜1.25 の部分(0.075㎡)。部屋は 0.25+1.95=2.2㎡
+    const ev = evalLayout(THIN_L, [{ x: 0.25, y: 0.05 }], { radius: 1 });
+    close(ev.coverage, 0.325 / 2.2, 0.01);
+});
+
+test('同じ升目の中で壁に隔てられた 2 本の枝は、別々に評価する', () => {
+    // 幅 0.1m・長さ 20m の枝 2 本が、2cm の壁を挟んで並ぶ。左の枝だけを全長にわたって覆う
+    const v = poly([[0, 0], [0.22, 0], [0.22, 20], [0.12, 20], [0.12, 0.1], [0.1, 0.1], [0.1, 20], [0, 20]]);
+    const pts = Array.from({ length: 20 }, (_, i) => ({ x: 0.05, y: i + 0.5 }));
+    const ev = evalLayout(v, pts, { radius: 1 });
+    const fine = fineCoverage(v, pts, 1, 0.01);
+    assert.ok(fine > 0.45 && fine < 0.55, `片方の枝だけが覆われる入力であること: ${fine}`);
+    assert.ok(Math.abs(ev.coverage - fine) <= 0.03, `shown ${ev.coverage}, fine ${fine}`);
+});
+
+test('斜めの細い枝でも、カバー率は細かく測った値と合う', () => {
+    const rad = 30 * Math.PI / 180;
+    const turn = (p) => ({ x: p.x * Math.cos(rad) - p.y * Math.sin(rad), y: p.x * Math.sin(rad) + p.y * Math.cos(rad) });
+    const v = THIN_L.map(turn);
+    const pts = [{ x: 0.25, y: 0.05 }, { x: 8, y: 0.05 }, { x: 15, y: 0.05 }].map(turn);
+    // 回転しても面積と距離は変わらない: 本体 0.25 + 枝(0.75 + 2 + 2)×0.1 = 0.725㎡
+    const ev = evalLayout(v, pts, { radius: 1 });
+    close(ev.coverage, 0.725 / 2.2, 0.03);
+});
+
+test('無音域の割合も、面積で重み付けする', () => {
+    // 枝の奥の 1 台は、本体(0.25㎡)のうち枝の延長上しか見通せない。無音は本体の y>0.1 の一部だけになる
+    const ev = evalLayout(THIN_L, [{ x: 19, y: 0.05 }], { radius: 1 });
+    assert.ok(ev.silent > 0.05 && ev.silent <= 0.2 / 2.2 + 0.03, `${ev.silent}`);
+});
+
+test('平均・σ・P95-P05 も、面積で重み付けする(細かく測った値と合う)', () => {
+    // 1m 四方の本体と、長さ 12m・幅 0.02m の枝。面積の約 8 割は、音の大きい本体が占める
+    const v = poly([[0, 0], [13, 0], [13, 0.02], [1, 0.02], [1, 1], [0, 1]]);
+    const spk = { x: 0.5, y: 0.01 };
+    const ev = evalLayout(v, [spk], { radius: 1 });
+    const h = 0.01, levels = [];
+    for (let x = h / 2; x < 13; x += h) for (let y = h / 2; y < 1; y += h) {
+        if (!A.isPointInPolygon(x, y, v) || !A.hasLineOfSight(spk.x, spk.y, x, y, v)) continue;
+        levels.push(A.getContribution(toSpeakers([spk])[0], model, x, y, H, EAR));
+    }
+    levels.sort((a, b) => a - b);
+    const mean = levels.reduce((a, l) => a + l, 0) / levels.length;
+    const sd = Math.sqrt(levels.reduce((a, l) => a + (l - mean) ** 2, 0) / levels.length);
+    const spread = levels[Math.floor(levels.length * 0.95)] - levels[Math.floor(levels.length * 0.05)];
+    close(ev.mean, mean, 0.5);
+    close(ev.stdDev, sd, 0.5);
+    close(ev.spread90, spread, 1);
+});
+
+test('部屋を平行移動しても、カバー率は変わらない(壁が升目の縁から丸め誤差だけずれる場合)', () => {
+    // 回帰: x=2.35 の壁が升目の左の縁のわずかに右に来て、部屋の内と外が逆になっていた(28% と表示)
+    const room = (dx) => poly([[0, 0], [3, 0], [3, 1], [1.35, 1], [1.35, 20], [1.25, 20], [1.25, 1], [0, 1]]).map(p => ({ x: p.x + dx, y: p.y }));
+    for (let k = 0; k <= 100; k++) {
+        const dx = k / 10;
+        const pts = Array.from({ length: 10 }, (_, i) => ({ x: 1.3 + dx, y: 1 + 2 * i }));
+        const ev = evalLayout(room(dx), pts, { radius: 1 });
+        // 1cm 間隔で測ると約 71%
+        assert.ok(Math.abs(ev.coverage - 0.71) <= 0.05, `dx=${dx}: ${ev.coverage}`);
+        assert.equal(ev.silent, 0, `dx=${dx}`);
+    }
+});
+
+test('1 つの升目の中でつながっている領域は、標本を 1 点にまとめる', () => {
+    // 升目 1 つに収まる六角形。水平に切ると 3 つの帯になるが、つながった 1 つの領域
+    const hex = poly([[0.05, 0], [0.15, 0], [0.2, 0.08], [0.16, 0.2], [0.04, 0.2], [0, 0.11]]);
+    assert.equal(evalLayout(hex, [{ x: 0.1, y: 0.1 }]).samples, 1);
+});
+
+test('壁の頂点が多くても、台数が少ない部屋では細い枝を面積どおりに数える', () => {
+    // 回帰: 升目の内外判定だけで手間の上限を使い切り、升目の中心だけの評価に戻っていた
+    // 枝は x=1.0, 3.5 … の升目の境をまたぐので、壁が通る升目は 2 列ずつになる
+    const top = [];
+    for (let i = 0; i < 20; i++) top.push([i * 2.5 + 0.95, 50], [i * 2.5 + 0.95, 150], [i * 2.5 + 1.05, 150], [i * 2.5 + 1.05, 50]);
+    const left = Array.from({ length: 1400 }, (_, i) => [0, 50 * i / 1400]);
+    const v = poly([...left, [0, 50], ...top, [50, 50], [50, 0]]);
+    const at = (n) => evalLayout(v, Array(n).fill({ x: 25, y: 25 }), { radius: 60 }).coverage;
+    close(at(1), at(2), 0.01);
+});
+
+test('辺が複雑に交差する図形でも、升目を分ける手間が上限で止まる', () => {
+    // 辺どうしが何度も交差する 4000 角形。乱数は使わず、互いに素な間隔で点を選ぶ
+    const v = Array.from({ length: 4000 }, (_, i) => ({ x: (i * 1597 % 4001) / 4001 * 60, y: (i * 2584 % 4003) / 4003 * 60 }));
+    const ev = evalLayout(v, [{ x: 30, y: 30 }]);
+    // 打ち切りは 1 回の加算の後に働くので、その分だけ上限を超えてよい
+    assert.ok(ev.splitWork > 0 && ev.splitWork <= 2e8 * 1.1, `${ev.splitWork}`);
+    assert.ok(ev.samples >= 1);
+});
+
+test('頂点の多い部屋では、壁との判定回数も上限内に収まる', () => {
+    const circle = Array.from({ length: 2000 }, (_, i) => ({ x: 30 + 30 * Math.cos(i * Math.PI / 1000), y: 30 + 30 * Math.sin(i * Math.PI / 1000) }));
+    const pts = generateLayout(rect(30, 30, 15, 15), { radius: 1.5, mode: 'e2e' }).points;
+    const ev = evalLayout(circle, pts);
+    assert.ok(ev.evaluations * circle.length <= 2e8, `${ev.evaluations * circle.length}`);
+    assert.ok(ev.samples >= 10, `${ev.samples}`);
+});
+
+test('細かい櫛形で升目あたりの領域が多くても、計算量の上限を超えない', () => {
+    // 幅 5cm の歯が 10cm おきに 300 本
+    const pts = [[0, 0], [30, 0]];
+    for (let i = 299; i >= 0; i--) pts.push([i * 0.1 + 0.05, 0.1], [i * 0.1 + 0.05, 30], [i * 0.1, 30], [i * 0.1, 0.1]);
+    const v = poly(pts);
+    const ev = evalLayout(v, Array.from({ length: 100 }, (_, i) => ({ x: 0.1 + i * 0.29, y: 0.05 })));
+    assert.ok(ev.evaluations <= 1.5e6 && ev.evaluations * v.length <= 2e8, `${ev.evaluations} x ${v.length}`);
+    assert.ok(ev.samples >= 1);
+});
+
+test('矩形と、升目に揃った L 字では、従来どおり升目の中心だけを同じ重みで使う', () => {
+    assert.equal(evalLayout(rect(12, 20), [{ x: 6, y: 10 }]).samples, 48 * 80);
+    // 面積 64㎡ ÷ 0.0625㎡
+    assert.equal(evalLayout(L_SHAPE, [{ x: 2, y: 2 }]).samples, 1024);
+});
