@@ -14,6 +14,7 @@ A lightweight, high-fidelity desktop-based acoustic simulation tool built using 
 *   **Visual Heatmaps**: Instantly toggle between **SPL** (Sound Pressure Level / volume) and **SNR** (Signal-to-Noise Ratio / clarity over room noise) visualizations.
 *   **Acoustic Shadowing (Obstruction)**: Real-time Line of Sight (LOS) calculation. Sound does not pass through walls or around pillars in separate rooms.
 *   **Fidelity (Speech Clarity) Evaluation**: Visual analysis showing if the high frequencies (consonants) are crisp or muffled at any listening point.
+*   **Japanese / English**: Switch the whole app (screen, messages, drawing and printed report) with the button at the bottom left. It follows your system language at first and remembers your choice.
 *   **Professional PDF Reports**: Generate ready-to-print project documents with equipment lists and heatmaps.
 
 ### 💻 Desktop-Only Features
@@ -50,10 +51,10 @@ go test -v ./...
 ```
 
 ### Run Frontend Tests
-Run the acoustic-engine, project-sanitizer, palette, auto-layout, undo-history, speaker-library, blueprint-path, heatmap-grid and color-variable unit tests (Node's built-in test runner, no extra dependencies):
+Run the acoustic-engine, project-sanitizer, palette, auto-layout, undo-history, speaker-library, blueprint-path, heatmap-grid, color-variable and translation unit tests (Node's built-in test runner, no extra dependencies):
 ```bash
 cd frontend
-node --test src/acoustics.test.js src/utils/projectSanitizer.test.js src/utils/palette.test.js src/utils/autoLayout.test.js src/utils/history.test.js src/utils/speakerLibrary.test.js src/utils/blueprintPath.test.js src/utils/heatmapGrid.test.js src/utils/colorTokens.test.js
+node --test src/acoustics.test.js src/utils/projectSanitizer.test.js src/utils/palette.test.js src/utils/autoLayout.test.js src/utils/history.test.js src/utils/speakerLibrary.test.js src/utils/blueprintPath.test.js src/utils/heatmapGrid.test.js src/utils/colorTokens.test.js src/utils/i18n.test.js
 ```
 
 ### Compile Production Binary
@@ -92,6 +93,7 @@ As you move away from a ceiling speaker, high-pitched sounds (which carry speech
 
 *   `main.go`: Application entrypoint configuring the Wails instance.
 *   `app.go`: Wails binding APIs exposed to the frontend (File Dialogs, DB operations, Recent Files, Image Copying).
+*   `messages.go`: Texts of the native dialogs in English and Japanese.
 *   `app_test.go`: Go unit tests for backend APIs.
 *   `fileplace_*.go`: OS-specific safe file replacement.
 *   `wails.json`: Wails configuration.
@@ -99,6 +101,7 @@ As you move away from a ceiling speaker, high-pitched sounds (which carry speech
     *   `src/App.jsx`: Main application controller and react states.
     *   `src/acoustics.js`: Pure JavaScript acoustic math engine.
     *   `src/utils/`: CSV parser, project-file sanitizer, heatmap palette, auto-layout engine, undo history and more, with their `*.test.js` files.
+    *   `src/utils/messages.js`: Every text on the screen, with English and Japanese side by side (`i18n.js` picks the language). `i18n.test.js` rejects missing translations, unknown keys, text written directly in the panels, and Go error messages without a translation.
     *   `src/style.css`: Styles. Every color value is defined once in `:root` as a named variable (the heatmap palette is in `src/utils/palette.js`); `colorTokens.test.js` rejects colors written anywhere else.
     *   `src/components/`: Reusable UI panels (`Canvas.jsx`, `RoomPanel.jsx`, `LibraryPanel.jsx`).
 *   `docs/`: User manuals (`manual_JP.md`, `manual_EN.md`) and technical references (`TechReference_JP.md`, `TechReference_EN.md`).
