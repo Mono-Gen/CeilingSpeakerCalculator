@@ -34,6 +34,10 @@ export function OpenSpeakersFolder() {
   return window['go']['main']['App']['OpenSpeakersFolder']();
 }
 
+export function RenameSpeaker(arg1, arg2) {
+  return window['go']['main']['App']['RenameSpeaker'](arg1, arg2);
+}
+
 export function SaveProject(arg1, arg2) {
   return window['go']['main']['App']['SaveProject'](arg1, arg2);
 }

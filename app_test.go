@@ -3,10 +3,13 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -423,5 +426,138 @@ func TestWriteFileAtomicLongName(t *testing.T) {
 	}
 	if err := writeFileAtomic(path, []byte("new"), 0644); err != nil {
 		t.Fatal(err)
+	}
+}
+func speakerFiles(t *testing.T, app *App, model string) []string {
+	t.Helper()
+	paths, err := findSpeakerFiles(app.getSpeakersDir(), model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return paths
+}
+
+// サニタイズ後に同じファイル名になる機種を同時に保存しても、1つも失われないこと
+func TestSaveSpeakerConcurrentCollisions(t *testing.T) {
+	app, tmpDir := setupTestApp(t)
+	defer os.RemoveAll(tmpDir)
+
+	models := []string{"X/Y", "X_Y", "X:Y", "X*Y", "X?Y", "X|Y", "X<Y", "X>Y"}
+	for round := 0; round < 20; round++ {
+		var wg sync.WaitGroup
+		errs := make(chan error, len(models))
+		for _, m := range models {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				errs <- app.SaveSpeaker(Speaker{Model: m, Sensitivity: 90})
+			}()
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, m := range models {
+			if n := len(speakerFiles(t, app, m)); n != 1 {
+				t.Fatalf("round %d: %q is stored in %d files, want 1", round, m, n)
+			}
+			if err := app.DeleteSpeaker(m); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// 既にあるファイルは上書きせず、並行して作っても成功するのは1つだけであること
+// (もう1つ起動したアプリとの競合は、アプリ内の鍵では防げないため、この性質で防ぐ)
+func TestPublishNewNeverOverwrites(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.json")
+	var wg sync.WaitGroup
+	var wins atomic.Int32
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			created, err := publishNew(path, strings.NewReader("x"), 0644)
+			if err != nil {
+				t.Error(err)
+			}
+			if created {
+				wins.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if wins.Load() != 1 {
+		t.Errorf("%d writers created the same file, want 1", wins.Load())
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("temp files left behind: %v", entries)
+	}
+	src := filepath.Join(dir, "src")
+	os.WriteFile(src, []byte("other"), 0644)
+	if err := moveNoReplace(src, path); !errors.Is(err, fs.ErrExist) {
+		t.Errorf("moveNoReplace onto an existing file: err = %v, want ErrExist", err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "x" {
+		t.Errorf("existing file was overwritten: %q", b)
+	}
+}
+
+func TestRenameSpeaker(t *testing.T) {
+	app, tmpDir := setupTestApp(t)
+	defer os.RemoveAll(tmpDir)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(app.SaveSpeaker(Speaker{Model: "Old", Sensitivity: 88}))
+	must(app.SaveSpeaker(Speaker{Model: "Taken", Sensitivity: 70}))
+
+	must(app.RenameSpeaker("Old", Speaker{Model: "New", Sensitivity: 91}))
+	if len(speakerFiles(t, app, "Old")) != 0 || len(speakerFiles(t, app, "New")) != 1 {
+		t.Fatal("rename did not replace the old speaker")
+	}
+
+	// 別の機種が使っている名前へは変更せず、どちらの仕様も残す
+	if err := app.RenameSpeaker("New", Speaker{Model: "Taken", Sensitivity: 91}); err == nil {
+		t.Fatal("rename onto another speaker must fail")
+	}
+	for _, s := range app.GetLibrary() {
+		if s.Model == "Taken" && s.Sensitivity != 70 {
+			t.Errorf("another speaker was overwritten: %v", s.Sensitivity)
+		}
+	}
+	if len(speakerFiles(t, app, "New")) != 1 {
+		t.Error("the original speaker was lost")
+	}
+
+	// 大文字と小文字だけの変更(Windows では同じファイル名になる)でも失われない
+	must(app.RenameSpeaker("New", Speaker{Model: "NEW", Sensitivity: 91}))
+	if len(speakerFiles(t, app, "New")) != 0 || len(speakerFiles(t, app, "NEW")) != 1 {
+		t.Error("case-only rename failed")
+	}
+}
+
+// 新しい名前で保存できないときは、元の仕様が残ること
+func TestRenameSpeakerKeepsOldWhenSaveFails(t *testing.T) {
+	app, tmpDir := setupTestApp(t)
+	defer os.RemoveAll(tmpDir)
+	if err := app.SaveSpeaker(Speaker{Model: "Old"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "  ", strings.Repeat("n", 300)} {
+		if err := app.RenameSpeaker("Old", Speaker{Model: bad}); err == nil {
+			t.Errorf("rename to %.10q must fail", bad)
+		}
+		if len(speakerFiles(t, app, "Old")) != 1 {
+			t.Fatalf("old speaker was lost after a failed rename to %.10q", bad)
+		}
 	}
 }

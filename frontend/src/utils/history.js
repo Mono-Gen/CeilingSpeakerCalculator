@@ -142,6 +142,12 @@ export const recordChange = (h, prev, next, now, { limit = HISTORY_LIMIT, window
     return { ...h, past: pushPast(h, prev, limit), future: [], lastSig: sig, lastTime: now };
 };
 
+/**
+ * 履歴の全スナップショットを書き換える(機種名の変更や保存先の移動など、履歴に入らない変更に過去の状態を合わせる)。
+ * @param {(snapshot: object) => object} fn 書き換えた新しいスナップショットを返す関数(引数は書き換えない)
+ */
+export const mapHistory = (h, fn) => ({ ...h, past: h.past.map(fn), future: h.future.map(fn) });
+
 /** 元に戻す。戻せなければ null。成功時は新しい履歴と、復元するスナップショットを返す。 */
 export const undo = (h, current) => {
     if (!canUndo(h)) return null;

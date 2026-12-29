@@ -6,10 +6,11 @@ import LibraryPanel from './components/LibraryPanel.jsx';
 import Canvas from './components/Canvas.jsx';
 import * as Backend from '../wailsjs/go/main/App.js';
 import { parseSpeakersCSV } from './utils/csvParser.js';
+import { saveSpeakers, upsertSpeakers, renameInLibrary, removeFromLibrary, renamePlacedModel } from './utils/speakerLibrary.js';
 import { validateAndSanitizeProject } from './utils/projectSanitizer.js';
 import { legendGradient } from './utils/palette.js';
 import { generateLayout, evaluateLayout, computeAutoRadius, mergeAutoLayout } from './utils/autoLayout.js';
-import { createHistory, recordChange, undo as undoHistory, redo as redoHistory, canUndo, canRedo, snapshotOf, restoreSnapshot, isDirty, beginGesture, endGesture, breakCoalescing } from './utils/history.js';
+import { createHistory, recordChange, undo as undoHistory, redo as redoHistory, canUndo, canRedo, snapshotOf, restoreSnapshot, isDirty, beginGesture, endGesture, breakCoalescing, mapHistory } from './utils/history.js';
 
 const h = React.createElement;
 
@@ -562,22 +563,54 @@ export const App = () => {
     };
 
     // Go API Speaker library handlers passed to components
-    const handleSaveSpeaker = (spk) => {
-        Backend.SaveSpeaker(spk).then(() => {
-            showToast(`Speaker "${spk.Model}" saved to library.`, "success");
-        }).catch(err => {
-            console.error("Failed to save speaker file:", err);
-            showToast("Failed to save speaker specification: " + (err.message || err), "error");
-        });
+    // いずれも、ファイルへの保存に成功した分だけを画面の一覧へ反映する。完了時点の最新の一覧に重ねる。
+    const updateLibrary = (fn) => replaceProject({ ...projectRef.current, library: fn(projectRef.current.library) });
+
+    // 1件でも複数件(CSV の取り込み)でも使う。全て保存できたら true
+    const handleSaveSpeakers = async (items) => {
+        const { saved, failed } = await saveSpeakers(items, Backend.SaveSpeaker);
+        if (saved.length) {
+            updateLibrary(lib => upsertSpeakers(lib, saved));
+            showToast(saved.length === 1 ? `Speaker "${saved[0].Model}" saved to library.` : `${saved.length} speakers saved to library.`, "success");
+        }
+        if (failed.length) {
+            failed.forEach(f => console.error("Failed to save speaker file:", f.spk.Model, f.error));
+            const names = failed.slice(0, 3).map(f => `"${f.spk.Model}"`).join(', ') + (failed.length > 3 ? `, +${failed.length - 3} more` : '');
+            showToast(`Failed to save ${names}: ${failed[0].error?.message || failed[0].error}`, "error");
+        }
+        return failed.length === 0;
     };
 
-    const handleDeleteSpeaker = (model) => {
-        Backend.DeleteSpeaker(model).then(() => {
-            showToast(`Speaker "${model}" deleted from library.`, "success");
-        }).catch(err => {
+    const handleRenameSpeaker = async (oldModel, spk) => {
+        try {
+            await Backend.RenameSpeaker(oldModel, spk);
+        } catch (err) {
+            console.error("Failed to rename speaker:", err);
+            showToast(`Failed to rename "${oldModel}": ` + (err.message || err), "error");
+            return false;
+        }
+        // 配置済みのスピーカーと、元に戻す履歴の中の機種名も付け替える(古い名前のままだと、仕様が見つからず図から消える)
+        const rename = (p) => ({ ...p, speakers: renamePlacedModel(p.speakers, oldModel, spk.Model) });
+        histRef.current = mapHistory(histRef.current, rename);
+        replaceProject(rename(projectRef.current));
+        updateLibrary(lib => renameInLibrary(lib, oldModel, spk));
+        setSelModel(cur => cur === oldModel ? spk.Model : cur);
+        bumpHist();
+        showToast(`Speaker "${oldModel}" renamed to "${spk.Model}".`, "success");
+        return true;
+    };
+
+    const handleDeleteSpeaker = async (model) => {
+        try {
+            await Backend.DeleteSpeaker(model);
+        } catch (err) {
             console.error("Failed to delete speaker file:", err);
             showToast("Failed to delete speaker: " + (err.message || err), "error");
-        });
+            return false;
+        }
+        updateLibrary(lib => removeFromLibrary(lib, model));
+        showToast(`Speaker "${model}" deleted from library.`, "success");
+        return true;
     };
 
     const handleSelectFolder = () => {
@@ -649,13 +682,7 @@ export const App = () => {
                         const confirmImport = window.confirm(`Do you want to import speaker "${parsed.Model}" to library?`);
                         if (!confirmImport) return;
 
-                        let mergedLib = [...projectRef.current.library];
-                        const idx = mergedLib.findIndex(m => m.Model === parsed.Model);
-                        if (idx >= 0) mergedLib[idx] = parsed; else mergedLib.push(parsed);
-
-                        updProj({ library: mergedLib });
-                        handleSaveSpeaker(parsed);
-                        showToast(`Speaker "${parsed.Model}" imported successfully.`, "success");
+                        handleSaveSpeakers([parsed]);
                     } else {
                         showToast("Invalid JSON format. Not a project or speaker specification.", "error");
                     }
@@ -673,16 +700,7 @@ export const App = () => {
             reader.onload = (ev) => {
                 try {
                     const newLib = parseSpeakersCSV(ev.target.result);
-                    if (newLib.length) {
-                        const merged = [...projectRef.current.library];
-                        newLib.forEach(item => {
-                            const idx = merged.findIndex(m => m.Model === item.Model);
-                            if (idx >= 0) merged[idx] = item; else merged.push(item);
-                            handleSaveSpeaker(item);
-                        });
-                        updProj({ library: merged });
-                        showToast(`Successfully imported ${newLib.length} speakers.`, "success");
-                    }
+                    if (newLib.length) handleSaveSpeakers(newLib);
                 } catch (err) {
                     showToast("Failed to parse CSV file: " + err.message, "error");
                 }
@@ -778,7 +796,7 @@ export const App = () => {
                     h('button', { className: tab === 'library' ? 'active' : '', onClick: () => setTab('library') }, Icon('speaker'))
                 ),
                 h('div', { className: 'sidebar-content' },
-                    tab === 'room' ? h(RoomPanel, { project, updProj, updZone, addZone, deleteZone, actZone, setActZone, disp, setDisp, selSpk, setSelSpk, library: project.library, probeValue, selModel, onAutoLayout: runAutoLayout, onClearAutoLayout: clearAutoLayout, autoCountFor }) : h(LibraryPanel, { selModel, setSelModel, library: project.library, getLibrary: () => projectRef.current.library, updProj, onSaveSpeaker: handleSaveSpeaker, onDeleteSpeaker: handleDeleteSpeaker, wailsMode: true, onOpenFolder: () => Backend.OpenSpeakersFolder().catch(err => console.error("Failed to open speakers folder:", err)), onSelectFolder: handleSelectFolder })
+                    tab === 'room' ? h(RoomPanel, { project, updProj, updZone, addZone, deleteZone, actZone, setActZone, disp, setDisp, selSpk, setSelSpk, library: project.library, probeValue, selModel, onAutoLayout: runAutoLayout, onClearAutoLayout: clearAutoLayout, autoCountFor }) : h(LibraryPanel, { selModel, setSelModel, library: project.library, onSaveSpeakers: handleSaveSpeakers, onRenameSpeaker: handleRenameSpeaker, onDeleteSpeaker: handleDeleteSpeaker, wailsMode: true, onOpenFolder: () => Backend.OpenSpeakersFolder().catch(err => console.error("Failed to open speakers folder:", err)), onSelectFolder: handleSelectFolder })
                 )
             ),
             h('section', { className: 'app-canvas-container' },

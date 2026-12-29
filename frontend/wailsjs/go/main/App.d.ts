@@ -18,6 +18,8 @@ export function LoadProject(arg1:string):Promise<Record<string, string>>;
 
 export function OpenSpeakersFolder():Promise<void>;
 
+export function RenameSpeaker(arg1:string,arg2:main.Speaker):Promise<void>;
+
 export function SaveProject(arg1:string,arg2:string):Promise<string>;
 
 export function SaveSpeaker(arg1:main.Speaker):Promise<void>;

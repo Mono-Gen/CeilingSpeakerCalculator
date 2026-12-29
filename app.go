@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"os/exec"
@@ -15,6 +16,7 @@ import (
 	"regexp"
 	stdRuntime "runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -98,6 +100,10 @@ type App struct {
 	appDir      string
 	speakersDir string
 	configFile  string
+
+	// Wails は画面からの呼び出しを並行して実行する。スピーカーの保存・削除・名前変更は
+	// 「調べてから書く」処理なので、この鍵で1つずつ行う(同時の取り込みでファイル名を奪い合わないため)
+	libraryMu sync.Mutex
 }
 
 // NewApp creates a new App application struct
@@ -371,46 +377,95 @@ func (a *App) GetLibrary() []Speaker {
 
 // SaveSpeaker saves single speaker spec to JSON file
 func (a *App) SaveSpeaker(spk Speaker) error {
+	a.libraryMu.Lock()
+	defer a.libraryMu.Unlock()
+	_, err := a.saveSpeakerLocked(spk)
+	return err
+}
+
+// saveSpeakerLocked は SaveSpeaker の本体。書き込んだファイルのパスを返す。libraryMu を取得してから呼ぶこと。
+func (a *App) saveSpeakerLocked(spk Speaker) (string, error) {
 	if strings.TrimSpace(spk.Model) == "" {
-		return errors.New("invalid speaker model name")
+		return "", errors.New("invalid speaker model name")
+	}
+	data, err := json.MarshalIndent(spk, "", "  ")
+	if err != nil {
+		return "", err
 	}
 
 	dir := a.getSpeakersDir()
 
 	// 同じ Model の既存ファイルがあれば、衝突回避で付いた _1.json 等も含めてそれを更新する
 	// (再保存のたびに別ファイルが増え、削除しても復活する問題を防ぐ)
-	var path string
-	existing, findErr := findSpeakerFiles(dir, spk.Model)
-	if findErr != nil {
-		return findErr
+	existing, err := findSpeakerFiles(dir, spk.Model)
+	if err != nil {
+		return "", err
 	}
 	if len(existing) > 0 {
-		path = existing[0]
-	} else {
-		path = filepath.Join(dir, sanitizeFilename(spk.Model)+".json")
-		// 別機種のファイルがサニタイズ後の同名で存在する場合は連番を付けて上書きを防ぐ
-		if _, err := os.Stat(path); err == nil {
-			resolved := false
-			for i := 1; i <= 100; i++ {
-				altPath := filepath.Join(dir, fmt.Sprintf("%s_%d.json", sanitizeFilename(spk.Model), i))
-				if _, err := os.Stat(altPath); os.IsNotExist(err) {
-					path = altPath
-					resolved = true
-					break
-				}
-			}
-			if !resolved {
-				return errors.New("cannot save speaker: filename collision could not be resolved safely")
-			}
-		}
+		return existing[0], writeFileAtomic(existing[0], data, 0644)
 	}
 
-	data, err := json.MarshalIndent(spk, "", "  ")
+	// 別機種のファイルがサニタイズ後の同名で存在する場合は、連番を付けて上書きを防ぐ。
+	// 「無い時だけ作る」ので、もう1つ起動したアプリが同時に書いても、相手のファイルを上書きしない
+	base := sanitizeFilename(spk.Model)
+	for i := 0; i <= 100; i++ {
+		name := base + ".json"
+		if i > 0 {
+			name = fmt.Sprintf("%s_%d.json", base, i)
+		}
+		path := filepath.Join(dir, name)
+		created, err := publishNew(path, bytes.NewReader(data), 0644)
+		if err != nil {
+			return "", err
+		}
+		if created {
+			return path, nil
+		}
+	}
+	return "", errors.New("cannot save speaker: filename collision could not be resolved safely")
+}
+
+// RenameSpeaker は、機種 oldModel を spk の内容(新しい名前)へ変更する。
+// 新しいファイルを保存できてから古いファイルを消すので、途中で失敗しても元の仕様は残る。
+func (a *App) RenameSpeaker(oldModel string, spk Speaker) error {
+	if strings.TrimSpace(oldModel) == "" {
+		return errors.New("empty model name")
+	}
+	a.libraryMu.Lock()
+	defer a.libraryMu.Unlock()
+
+	if oldModel == spk.Model {
+		_, err := a.saveSpeakerLocked(spk)
+		return err
+	}
+	dir := a.getSpeakersDir()
+	taken, err := findSpeakerFiles(dir, spk.Model)
 	if err != nil {
 		return err
 	}
-
-	return writeFileAtomic(path, data, 0644)
+	if len(taken) > 0 {
+		return fmt.Errorf("a speaker named %q already exists", spk.Model)
+	}
+	oldPaths, err := findSpeakerFiles(dir, oldModel)
+	if err != nil {
+		return err
+	}
+	newPath, err := a.saveSpeakerLocked(spk)
+	if err != nil {
+		return err
+	}
+	for i, path := range oldPaths {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			if i == 0 {
+				// 元の仕様はまだ全て残っている。新しい方を取り消して、変更前の状態へ戻す
+				if undoErr := os.Remove(newPath); undoErr != nil {
+					log.Printf("Warning: failed to undo rename %s: %v", newPath, undoErr)
+				}
+			}
+			return fmt.Errorf("cannot remove the old speaker file: %w", err)
+		}
+	}
+	return nil
 }
 
 // DeleteSpeaker deletes speaker spec file from library
@@ -418,6 +473,8 @@ func (a *App) DeleteSpeaker(model string) error {
 	if strings.TrimSpace(model) == "" {
 		return errors.New("empty model name")
 	}
+	a.libraryMu.Lock()
+	defer a.libraryMu.Unlock()
 
 	// ファイル名の一致ではなく、中身の Model が一致するファイルだけを(複数あれば全て)削除する。
 	// (サニタイズ後の名前衝突で別機種のファイルを消さない／衝突回避の _1.json 等も対象にする)
@@ -470,27 +527,12 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 
 // writeAtomicFrom は writeFileAtomic の本体。r を最後まで読めた場合だけ path を置き換える。
 func writeAtomicFrom(path string, r io.Reader, perm os.FileMode) error {
-	// 一時ファイル名に元の名前を含めない(長いファイル名で、一時ファイルだけが長さの上限を超えるのを防ぐ)
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".csc-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	if _, err := io.Copy(tmp, r); err != nil {
-		tmp.Close()
-		os.Remove(tmpName)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName)
-		return err
-	}
 	// 既存ファイルがあればそのアクセス権を維持する
 	if info, err := os.Stat(path); err == nil {
 		perm = info.Mode().Perm()
 	}
-	if err := os.Chmod(tmpName, perm); err != nil {
-		os.Remove(tmpName)
+	tmpName, err := writeTemp(filepath.Dir(path), r, perm)
+	if err != nil {
 		return err
 	}
 	// Windows では他プロセス/読込中のハンドルと一時的に共有違反になるため、短くリトライする
@@ -503,6 +545,48 @@ func writeAtomicFrom(path string, r io.Reader, perm os.FileMode) error {
 	}
 	os.Remove(tmpName)
 	return renameErr
+}
+
+// writeTemp は、r の内容を dir の中の一時ファイルへ書き、その名前を返す。失敗したら何も残さない。
+func writeTemp(dir string, r io.Reader, perm os.FileMode) (string, error) {
+	// 一時ファイル名に元の名前を含めない(長いファイル名で、一時ファイルだけが長さの上限を超えるのを防ぐ)
+	tmp, err := os.CreateTemp(dir, ".csc-*.tmp")
+	if err != nil {
+		return "", err
+	}
+	name := tmp.Name()
+	_, err = io.Copy(tmp, r)
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Chmod(name, perm)
+	}
+	if err != nil {
+		os.Remove(name)
+		return "", err
+	}
+	return name, nil
+}
+
+// publishNew は、path が無い場合だけ r の内容で作る。既にあれば何もせず false を返す。
+// 完成した一時ファイルを移すので、書きかけのファイルが path として見えることはない。
+func publishNew(path string, r io.Reader, perm os.FileMode) (bool, error) {
+	if _, err := os.Lstat(path); err == nil {
+		return false, nil
+	}
+	tmpName, err := writeTemp(filepath.Dir(path), r, perm)
+	if err != nil {
+		return false, err
+	}
+	if err := moveNoReplace(tmpName, path); err != nil {
+		os.Remove(tmpName)
+		if errors.Is(err, fs.ErrExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 // SaveProject writes project data to specified path or prompts dialog if path is empty.
@@ -666,7 +750,9 @@ func (a *App) SelectSpeakersFolder() (string, error) {
 		return "", err
 	}
 
+	a.libraryMu.Lock()
 	a.speakersDir = selected
+	a.libraryMu.Unlock()
 
 	// Save directory path to config
 	conf := a.loadConfig()

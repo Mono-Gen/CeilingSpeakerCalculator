@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     createHistory, recordChange, undo, redo, canUndo, canRedo, snapshotOf, restoreSnapshot, isDirty,
-    beginGesture, endGesture, breakCoalescing, diffKeys,
+    beginGesture, endGesture, breakCoalescing, mapHistory, diffKeys,
     IGNORED_KEYS, HISTORY_LIMIT, COALESCE_MS
 } from './history.js';
 
@@ -355,4 +355,17 @@ test('ジェスチャー中に保存の区切りが入っても、ジェスチ�
     assert.equal(app.hist.past.length, 2, '保存位置(x=2)を飛び越えない');
     app.undo();
     assert.equal(app.project.speakers[0].x, 2);
+});
+
+test('mapHistory: 元に戻す側とやり直す側の両方のスナップショットを書き換える', () => {
+    const p0 = { speakers: [{ id: 1, model: 'A' }] };
+    const p1 = { speakers: [{ id: 1, model: 'A' }, { id: 2, model: 'B' }] };
+    const p2 = { speakers: [] };
+    let h = recordChange(createHistory(), p0, p1, 0);
+    h = recordChange(h, p1, p2, 10000);
+    h = undo(h, p2).hist; // past: p0 / future: p2
+    const renamed = mapHistory(h, s => ({ ...s, tag: 'x' }));
+    assert.deepEqual(renamed.past.map(s => s.tag), ['x']);
+    assert.deepEqual(renamed.future.map(s => s.tag), ['x']);
+    assert.equal(h.past[0].tag, undefined);
 });

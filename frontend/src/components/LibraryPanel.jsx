@@ -4,9 +4,11 @@ import { parseSpeakersCSV } from '../utils/csvParser.js';
 
 const h = React.createElement;
 
-export const LibraryPanel = ({ selModel, setSelModel, library, getLibrary, updProj, onSaveSpeaker, onDeleteSpeaker, wailsMode = false, onOpenFolder, onSelectFolder }) => {
+export const LibraryPanel = ({ selModel, setSelModel, library, onSaveSpeakers, onRenameSpeaker, onDeleteSpeaker, wailsMode = false, onOpenFolder, onSelectFolder }) => {
     const [isEditing, setIsEditing] = useState(false);
     const [editItem, setEditItem] = useState(null);
+    const [originalModel, setOriginalModel] = useState(null);
+    const [saving, setSaving] = useState(false);
 
     /**
      * Export library to CSV.
@@ -33,61 +35,34 @@ export const LibraryPanel = ({ selModel, setSelModel, library, getLibrary, updPr
         reader.onload = (ev) => {
             try {
                 const newLib = parseSpeakersCSV(ev.target.result);
-                if (newLib.length) {
-                    // ファイル読込は非同期なので、読込中に変わったライブラリを失わないよう、完了時点の最新を使う
-                    const merged = [...(getLibrary ? getLibrary() : library)];
-                    newLib.forEach(item => {
-                        const idx = merged.findIndex(m => m.Model === item.Model);
-                        if (idx >= 0) {
-                            merged[idx] = item;
-                        } else {
-                            merged.push(item);
-                        }
-                        if (wailsMode && onSaveSpeaker) {
-                            onSaveSpeaker(item);
-                        }
-                    });
-                    updProj({ library: merged });
-                }
+                if (newLib.length) onSaveSpeakers(newLib);
             } catch (err) { alert('CSV Import failed. Check format.'); }
         };
         reader.readAsText(f);
     };
 
-    const saveEdit = (item) => {
-        const idx = library.findIndex(m => m.Model === editItem?.Model);
-        let newLib = [...library];
-        
-        // Handle speaker model renaming (only if editing an existing speaker)
-        if (idx >= 0 && editItem.Model !== item.Model) {
-            newLib.splice(idx, 1);
-            newLib.push(item);
-            if (wailsMode && onDeleteSpeaker) {
-                onDeleteSpeaker(editItem.Model);
-            }
-        } else {
-            if (idx >= 0) newLib[idx] = item; else newLib.push(item);
-        }
-        
-        updProj({ library: newLib });
-        setEditItem(null);
+    // 編集画面を開く。original は編集前の機種名(新規なら null)。名前変更かどうかの判定に使う
+    const openEditor = (item, original) => { setEditItem(item); setOriginalModel(original); };
 
-        // If Wails desktop mode, save speaker to file
-        if (wailsMode && onSaveSpeaker) {
-            onSaveSpeaker(item);
+    // 保存に失敗したときは編集画面を閉じず、入力した内容を残す
+    const saveEdit = async (item) => {
+        if (saving) return;
+        if (originalModel === null && library.some(m => m.Model === item.Model)
+            && !window.confirm(`Speaker "${item.Model}" already exists. Overwrite it?`)) return;
+        setSaving(true);
+        try {
+            const ok = originalModel !== null && originalModel !== item.Model
+                ? await onRenameSpeaker(originalModel, item)
+                : await onSaveSpeakers([item]);
+            if (ok) setEditItem(null);
+        } finally {
+            setSaving(false);
         }
     };
 
     const handleDelete = (modelName) => {
         const confirmDelete = window.confirm(`Are you sure you want to delete ${modelName}?`);
-        if (!confirmDelete) return;
-
-        updProj({ library: library.filter(l => l.Model !== modelName) });
-        
-        // If Wails desktop mode, delete speaker file
-        if (wailsMode && onDeleteSpeaker) {
-            onDeleteSpeaker(modelName);
-        }
+        if (confirmDelete) onDeleteSpeaker(modelName);
     };
 
     if (editItem) {
@@ -293,8 +268,8 @@ export const LibraryPanel = ({ selModel, setSelModel, library, getLibrary, updPr
                 (editItem.Specs || []).length === 0 && h('div', { style: { fontSize: '0.65rem', opacity: 0.5, fontStyle: 'italic' } }, 'No band-specific data (using defaults).')
             ),
             h('div', { style: { display: 'flex', gap: '8px', marginTop: '20px' } },
-                h('button', { className: 'btn-primary', style: { flex: 1, opacity: isReqValid ? 1 : 0.5, cursor: isReqValid ? 'pointer' : 'not-allowed' }, onClick: () => isReqValid && saveEdit(editItem) }, 'Save'),
-                h('button', { className: 'btn-secondary', style: { flex: 1 }, onClick: () => setEditItem(null) }, 'Cancel')
+                h('button', { className: 'btn-primary', style: { flex: 1, opacity: isReqValid && !saving ? 1 : 0.5, cursor: isReqValid ? 'pointer' : 'not-allowed' }, disabled: saving, onClick: () => isReqValid && saveEdit(editItem) }, 'Save'),
+                h('button', { className: 'btn-secondary', style: { flex: 1 }, disabled: saving, onClick: () => setEditItem(null) }, 'Cancel')
             )
         );
     }
@@ -313,11 +288,11 @@ export const LibraryPanel = ({ selModel, setSelModel, library, getLibrary, updPr
                 (wailsMode && onOpenFolder) && h('button', { className: 'btn-secondary', style: { flex: 1, fontSize: '0.7rem', padding: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }, onClick: onOpenFolder }, Icon('folder'), ' Open Location'),
                 (wailsMode && onSelectFolder) && h('button', { className: 'btn-secondary', style: { flex: 1, fontSize: '0.7rem', padding: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }, onClick: onSelectFolder }, Icon('settings'), ' Change Folder...')
             ),
-            h('button', { className: 'btn-primary', style: { width: '100%', marginBottom: '15px' }, onClick: () => setEditItem({ Model: 'New Speaker', Type: 'full-range', FormFactor: 'ceiling', Sensitivity: 89, Taps: '30,15,7.5', MaxPower: 40, ProgramPower: 80, FreqResponse: { min: 80, max: 16000 }, FreqRange: { min: 60, max: 20000 }, Profiles: { broadband: 120, f1k: 120, f2k: 110, f4k: 90 }, Specs: [], url: '' }) }, Icon('plus'), ' Add New Speaker'),
+            h('button', { className: 'btn-primary', style: { width: '100%', marginBottom: '15px' }, onClick: () => openEditor({ Model: 'New Speaker', Type: 'full-range', FormFactor: 'ceiling', Sensitivity: 89, Taps: '30,15,7.5', MaxPower: 40, ProgramPower: 80, FreqResponse: { min: 80, max: 16000 }, FreqRange: { min: 60, max: 20000 }, Profiles: { broadband: 120, f1k: 120, f2k: 110, f4k: 90 }, Specs: [], url: '' }, null) }, Icon('plus'), ' Add New Speaker'),
             library.map(m => h('div', { key: m.Model, className: 'speaker-card', style: { display: 'flex', alignItems: 'center', gap: '12px', cursor: 'default', padding: '12px' } },
                 h('div', { style: { flex: 1, fontSize: '0.85rem', fontWeight: 600 } }, m.Model, h('span', { style: { fontSize: '0.65rem', marginLeft: '6px', opacity: 0.6 } }, m.Type === 'subwoofer' ? '[SUB]' : m.FormFactor === 'box' ? '[BOX]' : '')),
                 h('div', { style: { display: 'flex', gap: '6px' } },
-                    h('button', { className: 'btn-secondary', style: { padding: '8px' }, onClick: () => setEditItem(m) }, Icon('settings')),
+                    h('button', { className: 'btn-secondary', style: { padding: '8px' }, onClick: () => openEditor(m, m.Model) }, Icon('settings')),
                     h('button', { className: 'btn-secondary', style: { padding: '8px', color: 'var(--danger-color)', borderColor: 'rgba(244,63,94,0.3)' }, onClick: () => handleDelete(m.Model) }, Icon('trash'))
                 )
             ))
