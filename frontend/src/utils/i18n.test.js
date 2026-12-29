@@ -26,17 +26,35 @@ const tableProblems = (table) => Object.entries(table).flatMap(([key, entry]) =>
     return JSON.stringify(placeholders(entry[0])) === JSON.stringify(placeholders(entry[1])) ? [] : [`${key}: 差し込む値の名前が違う`];
 });
 
-// キーらしい文字列(表にある名前空間で始まるもの)を、変数経由の利用も含めて全て集める
+// キーらしい文字列(表にある名前空間で始まるもの)を、変数経由の利用も含めて全て集める。
+// 名前空間の書き間違いも見つけられるよう、t() / say() / msg() に直接渡した文字列は、形を問わず集める
 const spaces = [...new Set(Object.keys(MESSAGES).map(k => k.split('.')[0]))].join('|');
-const usedKeys = (text) => [...text.matchAll(new RegExp(`['"\`]((?:${spaces})\\.\\w+)['"\`]`, 'g'))].map(m => m[1]);
+const usedKeys = (text) => [
+    ...text.matchAll(new RegExp(`['"\`]((?:${spaces})\\.\\w+)['"\`]`, 'g')),
+    ...text.matchAll(/(?<![\w.])(?:t|msg|say)\(\s*['"]([^'"]*)['"]/g)
+].map(m => m[1]);
 // キーを組み立てて渡すと、定義済みかを検査できない
 const dynamicKeys = (text) => [...text.matchAll(/(?<![\w.])(?:t|msg|say)\(\s*(?:`[^`]*\$\{|'[^']*'\s*\+)/g)].map(m => m[0]);
 
-// 直書きの文: 大文字で始まる英単語、または日本語を含む文字列。画面に出ないもの・翻訳しないデータは除く
-const ALLOWED = new Set(['New Project', 'Zone 1', 'Zone ', 'Measure', 'New Speaker', 'Delete', 'Backspace', 'CeilingSpeakerCalculator', 'High-Z', 'Low-Z', 'Low-Z (${lowZVal}W)']);
-const hardcoded = (text) => text.split('\n').flatMap((line, i) => /console\.(?:error|warn|log)|^import /.test(line.trim()) ? [] :
-    [...line.matchAll(/'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)].map(m => m[1] ?? m[2] ?? m[3])
-        .filter(s => /^[^\w$]*[A-Z][a-z]+(?:[ .:!?-]|$)|\([A-Z][a-z]+|[\u3040-\u30ff\u4e00-\u9fff]/.test(s) && !ALLOWED.has(s) && !s.startsWith('Model,Type'))
+// 文が必要とする値を渡していない呼び出し。引数の中に、値の名前があるかを見る
+const missingParams = (text) => [...text.matchAll(/(?<![\w.])(?:t|msg|say)\(\s*['"]([\w.]+)['"]/g)].flatMap(m => {
+    let depth = 1, end = m.index + m[0].length;
+    while (depth > 0 && end < text.length) { if (text[end] === '(') depth++; if (text[end] === ')') depth--; end++; }
+    const args = text.slice(m.index + m[0].length, end);
+    return placeholders(MESSAGES[m[1]]?.[0] ?? '').filter(p => !new RegExp(`[{,]\\s*${p}\\s*[:,}]`).test(args)).map(p => `${m[1]} {${p}}`);
+});
+
+// 直書きの文: 大文字で始まる語を含む文字列、小文字の英単語が続く文字列、日本語を含む文字列。次の3つは除く
+// - 比較の相手(e.key === 'Delete' など)と、保存するデータの初期の名前(name: 'Zone 1' など)
+// - 単位・記号・機種の方式など、どちらの言語でも同じ表記
+const ALLOWED = new Set(['CeilingSpeakerCalculator', 'High-Z', 'Low-Z', 'Low-Z (W)', 'SPL', 'SNR', 'SPL:', 'SNR:', 'SPL (dB)', 'SNR (dB)', 'ON', 'OFF', 'DI', 'W', 'Hz', '- Hz', '- kHz']);
+const NOT_TEXT = [/^\s*import .*$/gm, /^.*console\.(?:error|warn|log)\(.*$/gm, /===\s*'[^']*'/g, /\[(?:'[A-Z]+'(?:, )?)+\]\.includes/g,
+    /\b(?:name|projectName|Model):\s*'[^']*'(?:\s*\+)?/g, /'Model,Type,[^']*'/g, /(?:\|\||,) 'New Project'/g, /'v\d+\.\d+\.\d+ Desktop'/g];
+const blank = (text) => NOT_TEXT.reduce((s, p) => s.replace(p, m => m.replace(/[^\n]/g, ' ')), text);
+const hardcoded = (text) => blank(text).split('\n').flatMap((line, i) =>
+    [...line.matchAll(/'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)].map(m => (m[1] ?? m[2] ?? m[3]).replace(/\$\{[^}]*\}/g, '').trim())
+        .filter(s => !ALLOWED.has(s) && !s.includes('var(--'))
+        .filter(s => /^[^A-Za-z]*[A-Z]|(?<![\w-])[A-Z][a-z]{2,}|(?<![\w-])[a-z]{2,} [a-z]{2,}(?![\w-])|[\u3040-\u30ff\u4e00-\u9fff]/.test(s))
         .map(s => `${i + 1}: ${s}`));
 
 test('表: 全てのキーに両方の言語の文があり、差し込む値の名前が揃っている', () => {
@@ -50,17 +68,24 @@ test('使うキーは全て定義済みで、使わないキーは無い', () =>
     assert.deepEqual([...used].filter(k => !Object.hasOwn(MESSAGES, k)), [], '定義されていないキー');
     assert.deepEqual(Object.keys(MESSAGES).filter(k => !used.has(k)), [], '使われていないキー');
     assert.deepEqual(sources.flatMap(([f, text]) => dynamicKeys(text).map(d => `${f} ${d}`)), [], '組み立てたキー');
-    assert.deepEqual(usedKeys("t('app.nope')"), ['app.nope']);
+    assert.deepEqual(sources.flatMap(([f, text]) => missingParams(text).map(d => `${f} ${d}`)), [], '渡していない値');
+    assert.ok(usedKeys("t('app.nope')").includes('app.nope') && usedKeys("t('rom.zones')").includes('rom.zones'));
+    assert.deepEqual(missingParams("t('canvas.tilt') msg('toast.renamed', { from: f(a), b: to })"), ['canvas.tilt {deg}', 'toast.renamed {to}']);
+    assert.deepEqual(missingParams("msg('toast.renamed', { from: f(a), to })"), []);
     assert.equal(dynamicKeys("t('app.' + x); msg(`app.${x}`)").length, 2);
 });
 
 test('画面の部品に、文の直書きが無い', () => {
-    const screens = sources.filter(([f]) => f.endsWith('.jsx'));
+    const screens = sources.filter(([f]) => f.endsWith('.jsx') && f !== 'assets/icons.jsx');
     assert.ok(screens.some(([f]) => f === 'App.jsx') && screens.some(([f]) => f === 'components/Canvas.jsx'));
     assert.deepEqual(screens.flatMap(([f, text]) => hardcoded(text).map(h => `${f}:${h}`)), []);
-    ["h('b', null, 'Save')", 'alert("Scale updated: " + n)', "showToast(`Removed ${n}`)", "h('p', null, '保存')", "'4 kHz (Strict)'", "' + Add Band'", "'● Unsaved'"]
-        .forEach(s => assert.equal(hardcoded(s).length, 1, s));
-    ["t('app.save')", "'1px solid var(--print-rule)'", "'space-between'", "console.error('Failed to x')", "'SPL'"].forEach(s => assert.deepEqual(hardcoded(s), [], s));
+    // 今ある英語の文を直書きに戻すと、見つかる(小文字1語だけの文は、部品の設定値と区別できないので見つけられない)
+    const quote = (s) => JSON.stringify(s.replace(/\{(\w+)\}/g, '${$1}')).replace(/^"|"$/g, '`');
+    const texts = Object.entries(MESSAGES).filter(([k]) => !k.startsWith('backend.')).map(([, [en]]) => en);
+    assert.deepEqual(texts.filter(en => hardcoded(`h('b', null, ${quote(en)})`).length === 0), ['n/a', '{names}, +{n} more']);
+    ['alert("Can\'t save")', "h('button', null, 'Delete')", "h('p', null, 'no speakers')", "h('p', null, '保存')"].forEach(s => assert.equal(hardcoded(s).length, 1, s));
+    ["t('app.save')", "'1px solid var(--print-rule)'", "'space-between'", "'app-sidebar no-print'", "console.error('Failed to x')", "e.key === 'Delete'", "{ name: 'Measure' }", "'SPL'"]
+        .forEach(s => assert.deepEqual(hardcoded(s), [], s));
 });
 
 test('Go とプロジェクトの検査が返す固定のエラー文には、全て訳がある', () => {

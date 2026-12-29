@@ -161,6 +161,7 @@ export const MESSAGES = {
 
     // --- 通知 ---
     'toast.placed': ['Placed {n} speakers (spacing {spacing} m, coverage {coverage}%, SPL σ {sigma} dB).', '{n} 台を配置しました(間隔 {spacing} m、カバー率 {coverage}%、SPLのばらつき σ {sigma} dB)。'],
+    'toast.noSigma': ['n/a', '算出不可'],
     'toast.cleared': ['Removed {n} auto-placed speakers.', '自動配置の {n} 台を消しました。'],
     'toast.blueprintSelected': ['Blueprint file selected.', '図面を選びました。'],
     'toast.projectSpecs': ['Using the specs saved in this project for: {names}. Your library has different specs and was not changed.', '次の機種は、このプロジェクトに保存された仕様で計算します: {names}。ライブラリの仕様とは異なります(ライブラリは変更していません)。'],

@@ -371,7 +371,7 @@ export const App = () => {
         setSelSpk(null);
 
         const ev = evaluateLayout({ vertices: zone.vertices, speakers: placed, library: project.library, height: parseFloat(zone.height), earLevel: parseFloat(zone.earLevel), radius: rad.radius, frequency: project.frequency || 'broadband' });
-        const sd = isFinite(ev.stdDev) ? ev.stdDev.toFixed(1) : 'n/a';
+        const sd = isFinite(ev.stdDev) ? ev.stdDev.toFixed(1) : msg('toast.noSigma');
         showToast(msg('toast.placed', { n: placed.length, spacing: layout.spacing.toFixed(2), coverage: (100 * (ev.coverage ?? 0)).toFixed(0), sigma: sd }), 'success');
     };
 
