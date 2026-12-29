@@ -30,4 +30,6 @@ export function SelectFile(arg1:string,arg2:string,arg3:string):Promise<string>;
 
 export function SelectSpeakersFolder():Promise<string>;
 
+export function SetLanguage(arg1:number,arg2:string):Promise<void>;
+
 export function SetUnsaved(arg1:number,arg2:boolean):Promise<void>;

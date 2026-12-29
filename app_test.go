@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -792,5 +793,37 @@ func TestSaveInDeepFolder(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Errorf("temp files left behind: %v", entries)
+	}
+}
+
+func TestDialogMessagesAreComplete(t *testing.T) {
+	for _, lang := range []string{"en", "ja"} {
+		texts, ok := dialogMessages[lang]
+		if !ok {
+			t.Fatalf("no dialog texts for %q", lang)
+		}
+		v := reflect.ValueOf(texts)
+		for i := 0; i < v.NumField(); i++ {
+			if strings.TrimSpace(v.Field(i).String()) == "" {
+				t.Errorf("%s: %s is empty", lang, v.Type().Field(i).Name)
+			}
+		}
+	}
+}
+
+func TestSetLanguage(t *testing.T) {
+	app := NewApp()
+	if got := app.texts(); got != dialogMessages["en"] {
+		t.Errorf("default language should be English, got %+v", got)
+	}
+	app.SetLanguage(2, "ja")
+	app.SetLanguage(1, "en") // 遅れて届いた古い通知
+	app.SetLanguage(3, "fr") // 知らない言語
+	if got := app.texts(); got != dialogMessages["ja"] {
+		t.Errorf("expected Japanese, got %+v", got)
+	}
+	app.SetLanguage(3, "en")
+	if got := app.texts(); got != dialogMessages["en"] {
+		t.Errorf("expected English, got %+v", got)
 	}
 }

@@ -58,6 +58,10 @@ export function SelectSpeakersFolder() {
   return window['go']['main']['App']['SelectSpeakersFolder']();
 }
 
+export function SetLanguage(arg1, arg2) {
+  return window['go']['main']['App']['SetLanguage'](arg1, arg2);
+}
+
 export function SetUnsaved(arg1, arg2) {
   return window['go']['main']['App']['SetUnsaved'](arg1, arg2);
 }

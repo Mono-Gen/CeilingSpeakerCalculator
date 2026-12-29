@@ -112,6 +112,11 @@ type App struct {
 	unsavedMu  sync.Mutex
 	unsaved    bool
 	unsavedSeq int64
+
+	// ダイアログの言語。画面から SetLanguage で伝えられる
+	langMu  sync.Mutex
+	lang    string
+	langSeq int64
 }
 
 // NewApp creates a new App application struct
@@ -152,10 +157,12 @@ func (a *App) hasUnsaved() bool {
 // beforeClose はウィンドウを閉じる直前に呼ばれる。true を返すと閉じるのをやめる。
 func (a *App) beforeClose(ctx context.Context) bool {
 	return a.shouldKeepOpen(func() (string, error) {
+		texts := a.texts()
 		return runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
 			Type:          runtime.QuestionDialog,
-			Title:         "Unsaved changes",
-			Message:       "You have unsaved changes. Close without saving?",
+			Title:         texts.unsavedTitle,
+			Message:       texts.unsavedMessage,
+			// 訳さない。macOS では押したボタンの文字がそのまま返り、shouldKeepOpen がそれで判定する
 			Buttons:       []string{"Yes", "No"},
 			DefaultButton: "No",
 			CancelButton:  "No",
@@ -695,11 +702,12 @@ func (a *App) SaveProject(path string, data string, sourcePath string) (SaveResu
 
 	if targetPath == "" {
 		// Native Save File Dialog
+		texts := a.texts()
 		selected, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-			Title:           "Save Project",
+			Title:           texts.saveProject,
 			DefaultFilename: "project.json",
 			Filters: []runtime.FileFilter{
-				{DisplayName: "Project Files (*.json)", Pattern: "*.json"},
+				{DisplayName: texts.projectFiles, Pattern: "*.json"},
 			},
 		})
 		if err != nil || selected == "" {
@@ -790,10 +798,11 @@ func (a *App) LoadProject(path string) (map[string]string, error) {
 
 	if targetPath == "" {
 		// Native Open File Dialog
+		texts := a.texts()
 		selected, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-			Title: "Open Project",
+			Title: texts.openProject,
 			Filters: []runtime.FileFilter{
-				{DisplayName: "Project Files (*.json)", Pattern: "*.json"},
+				{DisplayName: texts.projectFiles, Pattern: "*.json"},
 			},
 		})
 		if err != nil || selected == "" {
@@ -881,7 +890,7 @@ func (a *App) AddRecentFile(path string) error {
 // SelectSpeakersFolder prompts user to select a new directory for speaker library
 func (a *App) SelectSpeakersFolder() (string, error) {
 	selected, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
-		Title: "Select Speakers Library Folder",
+		Title: a.texts().selectSpeakers,
 	})
 	if err != nil {
 		return "", err
