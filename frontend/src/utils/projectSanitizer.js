@@ -1,5 +1,9 @@
 // 読み込んだプロジェクト JSON を、アプリが前提とする形に整える。
 // 手編集・破損・旧バージョンのファイルでも画面が落ちたり無限ループしたりしないことが目的。
+import { Acoustics } from '../acoustics.js';
+import { effectiveCeilingHeight } from './mountHeight.js';
+
+const MOUNT_HEIGHT_TOLERANCE = 1e-9;
 
 const makeId = (prefix) =>
     prefix + (typeof crypto !== 'undefined' && crypto.randomUUID
@@ -120,6 +124,11 @@ export const validateAndSanitizeProject = (data) => {
         s.x = fin(s.x, 0);
         s.y = fin(s.y, 0);
         s.z = finOrNull(s.z);
+        // 旧形式では配置時の天井高がそのまま保存されていた。所属ゾーンの天井と一致する値を追従に戻す。
+        const speakerZone = Acoustics.findZoneAt(s.x, s.y, data.zones);
+        if (s.z !== null && speakerZone && Math.abs(s.z - effectiveCeilingHeight(speakerZone.height)) <= MOUNT_HEIGHT_TOLERANCE) {
+            s.z = null;
+        }
         // ボックス型の向き。無ければ、新しく置いたときと同じ向き(右へ2m)にする
         s.tx = fin(s.tx, s.x + 2);
         s.ty = fin(s.ty, s.y);

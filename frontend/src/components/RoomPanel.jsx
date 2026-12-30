@@ -2,6 +2,7 @@ import React from 'react';
 import Icon from '../assets/icons.jsx';
 import Acoustics from '../acoustics.js';
 import { isAutoLayoutModel } from '../utils/autoLayout.js';
+import { effectiveCeilingHeight, effectiveMountHeight } from '../utils/mountHeight.js';
 
 const h = React.createElement;
 
@@ -112,6 +113,7 @@ export const RoomPanel = ({ t, project, updProj, updZone, addZone, deleteZone, a
             h('div', { className: 'input-field' }, h('label', null, t('room.grid')), h('input', { type: 'range', min: 0.1, max: 1, step: 0.05, value: project.gridSize, onChange: e => updProj({ gridSize: parseFloat(e.target.value) }) }))
         ),
         s && m && (() => {
+            const ceiling = effectiveCeilingHeight(Acoustics.getSpeakerZone(s, project.zones)?.height);
             const hasHz = !!m.Taps;
             const hasLz = m.ProgramPower > 0;
             const activeMode = (!hasHz) ? 'low-z' : (hasLz ? s.mode : 'high-z');
@@ -148,16 +150,12 @@ export const RoomPanel = ({ t, project, updProj, updZone, addZone, deleteZone, a
                 h('div', { className: 'input-field' }, h('label', null, t('room.mountHeight')), 
                     h('input', { 
                         type: 'number', 
-                        value: (s.z === null || s.z === undefined) ? '' : Math.round(s.z * 100), 
+                        value: s.z == null ? '' : Math.round(effectiveMountHeight(s.z, ceiling) * 100),
+                        placeholder: String(Math.round(ceiling * 100)),
                         onChange: e => {
-                            const raw = e.target.value;
-                            if (raw === '') {
-                                updProj({ speakers: project.speakers.map(x => x.id === s.id ? { ...x, z: null } : x) });
-                            } else {
-                                const val = parseFloat(raw) / 100;
-                                const clamped = Math.max(0, Math.min(z.height, val));
-                                updProj({ speakers: project.speakers.map(x => x.id === s.id ? { ...x, z: clamped } : x) });
-                            }
+                            const value = e.target.valueAsNumber / 100;
+                            const height = !Number.isFinite(value) || value >= ceiling ? null : Math.max(0, value);
+                            updProj({ speakers: project.speakers.map(x => x.id === s.id ? { ...x, z: height } : x) });
                         }
                     })
                 ),

@@ -316,15 +316,15 @@ export const App = () => {
         setActZone(newZones[0].id);
     };
 
-    // 機種・位置・ゾーンから、プロジェクトのスピーカーオブジェクトを作る(手動配置と自動配置で共通)
-    const makeSpeaker = (x, y, m, zone) => {
+    // 機種と位置からスピーカーを作る(手動配置と自動配置で共通)。取付高は既定で天井に追従する。
+    const makeSpeaker = (x, y, m) => {
         const hasHz = !!m.Taps;
         const isBox = m.FormFactor === 'box';
         return {
             id: 's-' + generateUUID(),
             model: m.Model,
             x, y,
-            z: zone.height,
+            z: null,
             tx: isBox ? x + 2 : x,
             ty: isBox ? y : y,
             tap: hasHz ? parseFloat(m.Taps.split(',')[0]) : m.ProgramPower,
@@ -337,8 +337,7 @@ export const App = () => {
     const addSpk = (x, y, model) => {
         const m = project.library.find(l => l.Model === (model || selModel));
         if (!m) return;
-        const zone = project.zones.find(z => Acoustics.isPointInPolygon(x, y, z.vertices)) || project.zones.find(z => z.id === actZone) || project.zones[0];
-        const s = makeSpeaker(x, y, m, zone);
+        const s = makeSpeaker(x, y, m);
         commit(p => ({ ...p, speakers: [...p.speakers, s], _ts: Date.now() }));
         setSelSpk(s.id);
     };
@@ -364,13 +363,13 @@ export const App = () => {
         const layout = generateLayout(zone.vertices, { radius: rad.radius, mode, pattern });
         if (layout.error) { showToast(autoLayoutErrors[layout.error] || layout.error, 'error'); return; }
 
-        const placed = layout.points.map(pt => ({ ...makeSpeaker(pt.x, pt.y, m, zone), auto: true, autoZone: zoneId }));
+        const placed = layout.points.map(pt => ({ ...makeSpeaker(pt.x, pt.y, m), auto: true, autoZone: zoneId }));
         // 同じゾーンの自動配置分は必ず置き換える。手動配置分は指定時のみ。他ゾーンの自動配置分は触らない。
         // 1 回の更新で反映する(将来 Undo を入れたとき 1 操作になる)
         updProj({ speakers: mergeAutoLayout(projectRef.current.speakers, placed, zone, zoneId, replaceManual) });
         setSelSpk(null);
 
-        const ev = evaluateLayout({ vertices: zone.vertices, speakers: placed, library: project.library, height: parseFloat(zone.height), earLevel: parseFloat(zone.earLevel), radius: rad.radius, frequency: project.frequency || 'broadband' });
+        const ev = evaluateLayout({ vertices: zone.vertices, speakers: placed, library: project.library, zones: project.zones, earLevel: parseFloat(zone.earLevel), radius: rad.radius, frequency: project.frequency || 'broadband' });
         const sd = isFinite(ev.stdDev) ? ev.stdDev.toFixed(1) : msg('toast.noSigma');
         showToast(msg('toast.placed', { n: placed.length, spacing: layout.spacing.toFixed(2), coverage: (100 * (ev.coverage ?? 0)).toFixed(0), sigma: sd }), 'success');
     };
@@ -393,10 +392,12 @@ export const App = () => {
         const modelSpecs = placedModels.map(name => project.library.find(l => l.Model === name)).filter(Boolean);
         if (modelSpecs.length === 0) return { spl: null, snr: null, fidelity: 'probe.none', fidColor: 'var(--fidelity-none)', rollOff: '0.0', effResponseMax: 0, effRangeMax: 0, sysResMin: 0, sysRanMin: 0 };
 
-        const spls = zoneSpeakers.map(s => {
+        const contribution = (s, frequency) => {
             if (!Acoustics.hasLineOfSight(s.x, s.y, p.x, p.y, zone.vertices)) return -Infinity;
-            return Acoustics.getContribution(s, project.library.find(l => l.Model === s.model), p.x, p.y, zone.height, zone.earLevel, 'broadband');
-        });
+            const speakerZone = Acoustics.getSpeakerZone(s, project.zones);
+            return Acoustics.getContribution(s, project.library.find(l => l.Model === s.model), p.x, p.y, speakerZone?.height, zone.earLevel, frequency);
+        };
+        const spls = zoneSpeakers.map(s => contribution(s, 'broadband'));
         const total = Acoustics.sumSPL(spls);
 
         const fullRangeSpeakers = zoneSpeakers.filter(s => {
@@ -410,18 +411,9 @@ export const App = () => {
         let total1k = 0, total4k = 0;
 
         if (fullRangeSpeakers.length > 0) {
-            const spls1k = fullRangeSpeakers.map(s => {
-                if (!Acoustics.hasLineOfSight(s.x, s.y, p.x, p.y, zone.vertices)) return -Infinity;
-                return Acoustics.getContribution(s, project.library.find(l => l.Model === s.model), p.x, p.y, zone.height, zone.earLevel, 'f1k');
-            });
-            const spls2k = fullRangeSpeakers.map(s => {
-                if (!Acoustics.hasLineOfSight(s.x, s.y, p.x, p.y, zone.vertices)) return -Infinity;
-                return Acoustics.getContribution(s, project.library.find(l => l.Model === s.model), p.x, p.y, zone.height, zone.earLevel, 'f2k');
-            });
-            const spls4k = fullRangeSpeakers.map(s => {
-                if (!Acoustics.hasLineOfSight(s.x, s.y, p.x, p.y, zone.vertices)) return -Infinity;
-                return Acoustics.getContribution(s, project.library.find(l => l.Model === s.model), p.x, p.y, zone.height, zone.earLevel, 'f4k');
-            });
+            const spls1k = fullRangeSpeakers.map(s => contribution(s, 'f1k'));
+            const spls2k = fullRangeSpeakers.map(s => contribution(s, 'f2k'));
+            const spls4k = fullRangeSpeakers.map(s => contribution(s, 'f4k'));
             total1k = Acoustics.sumSPL(spls1k);
             const total2k = Acoustics.sumSPL(spls2k);
             total4k = Acoustics.sumSPL(spls4k);

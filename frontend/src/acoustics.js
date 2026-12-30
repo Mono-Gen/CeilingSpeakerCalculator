@@ -1,3 +1,5 @@
+import { effectiveMountHeight } from './utils/mountHeight.js';
+
 export const Acoustics = {
     /**
      * Calculate SPL for a single speaker point.
@@ -115,7 +117,7 @@ export const Acoustics = {
         const baseSens = m.Sensitivity + (spec ? (spec.sens || 0) : 0) + bandGain;
 
         // 3. Distance and Directivity Calculation
-        const sz = parseFloat(s.z ?? zh) || 0;
+        const sz = effectiveMountHeight(s.z, zh);
         const ze = parseFloat(ear) || 0;
         const dx = x - s.x;
         const dy = y - s.y;
@@ -233,6 +235,11 @@ export const Acoustics = {
         }
         return inside;
     },
+
+    // 重なる場合は、配列で先に現れるゾーンを使う。
+    findZoneAt: (x, y, zones) => zones.find(z => Acoustics.isPointInPolygon(x, y, z.vertices)),
+
+    getSpeakerZone: (speaker, zones) => Acoustics.findZoneAt(speaker.x, speaker.y, zones) || zones[0],
 
     /**
      * Get the bounding box of a polygon defined by vertices.

@@ -4,6 +4,7 @@ import Acoustics from '../acoustics.js';
 import { heatColor } from '../utils/palette.js';
 import { readCanvasColors } from '../utils/canvasColors.js';
 import { activeSpeakersIn } from '../utils/heatmapGrid.js';
+import { effectiveMountHeight } from '../utils/mountHeight.js';
 
 const h = React.createElement;
 
@@ -106,6 +107,7 @@ export const Canvas = ({ t, project, updProj, updZone, interactionMode, addSpk, 
 
         // Performance Optimization: skip heavy heatmap calculation during drag
         const isHeavyDrag = drag && ['spk', 'move', 'resize', 'cal', 'vertex'].includes(drag.type);
+        const speakerZones = new Map(project.speakers.map(s => [s, Acoustics.getSpeakerZone(s, project.zones)]));
 
         project.zones.forEach(z => {
             const bb = Acoustics.getBoundingBox(z.vertices);
@@ -127,11 +129,9 @@ export const Canvas = ({ t, project, updProj, updZone, interactionMode, addSpk, 
                         let spls = zoneSpeakers.map(s => {
                             if (!Acoustics.hasLineOfSight(s.x, s.y, px, py, z.vertices)) return -Infinity;
                             const m = library.find(l => l.Model === s.model);
-                            const zHeight = parseFloat(z.height);
                             const zEar = parseFloat(z.earLevel);
-                            const safeHeight = isNaN(zHeight) ? 3.0 : zHeight;
                             const safeEar = isNaN(zEar) ? 1.2 : zEar;
-                            return Acoustics.getContribution(s, m, px, py, safeHeight, safeEar, project.frequency);
+                            return Acoustics.getContribution(s, m, px, py, speakerZones.get(s)?.height, safeEar, project.frequency);
                         });
                         const t = Acoustics.sumSPL(spls);
                         const val = disp === 'snr' ? t - project.ambientNoise : t;
@@ -207,14 +207,11 @@ export const Canvas = ({ t, project, updProj, updZone, interactionMode, addSpk, 
             const p = w2s(s.x, s.y);
             const m = library.find(l => l.Model === s.model);
             if (!m) return;
-            const z = project.zones.find(zone => Acoustics.isPointInPolygon(s.x, s.y, zone.vertices)) || project.zones[0];
-            const zHeight = parseFloat(z?.height);
+            const z = speakerZones.get(s);
             const zEar = parseFloat(z?.earLevel);
-            const safeHeight = isNaN(zHeight) ? 3.0 : zHeight;
             const safeEar = isNaN(zEar) ? 1.2 : zEar;
-            // 計算側(getContribution)と同じく、スピーカー個別の取付高 s.z を優先する
-            const spkZ = parseFloat(s.z);
-            const h_throw = Math.max(0.01, (Number.isFinite(spkZ) ? spkZ : safeHeight) - safeEar);
+            const mountHeight = effectiveMountHeight(s.z, z?.height);
+            const h_throw = Math.max(0.01, mountHeight - safeEar);
             // 計算側(getContribution)と同じビーム角を使い、円とヒートマップを一致させる
             const cov = Acoustics.getCeilingBeam(m, project.frequency || 'broadband');
             const isEnabled = s.enabled !== false;
@@ -300,9 +297,8 @@ export const Canvas = ({ t, project, updProj, updZone, interactionMode, addSpk, 
             drawLabel(s.model + ' (' + pwrLabel + ')', p.x, p.y + (isBox ? 32 : 28), isEnabled ? colors.label : colors.labelDisabled, labelPrint);
             
             if (isBox) {
-                const sz = parseFloat(s.z ?? z.height) || 0;
-                const ze = parseFloat(z.earLevel) || 0;
-                const dz = sz - ze;
+                const ze = parseFloat(z?.earLevel) || 0;
+                const dz = mountHeight - ze;
                 const dx = s.tx - s.x;
                 const dy = s.ty - s.y;
                 const distXY = Math.sqrt(dx * dx + dy * dy);

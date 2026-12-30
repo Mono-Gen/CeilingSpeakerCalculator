@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateAndSanitizeProject } from './projectSanitizer.js';
+import { isDirty, snapshotOf } from './history.js';
 
 const allFinite = (z) => z.vertices.every(v => Number.isFinite(v.x) && Number.isFinite(v.y));
 
@@ -123,13 +124,49 @@ test('重複した id は後の要素だけ付け直し、最初の要素の id 
 });
 
 test('スピーカーの数値: 空欄の取付高と出力は残し、非数は直す', () => {
-    const d = validateAndSanitizeProject({ speakers: [
+    const d = validateAndSanitizeProject({ zones: [{ height: 3 }], speakers: [
         { x: 1, y: 2, z: null, lowZPower: null, tap: 'x', tx: {}, ty: 'y', mode: 'bad' },
         { x: 1, y: 2, z: 2.7, lowZPower: 40, tap: 30, tx: 5, ty: 6, mode: 'low-z' }
     ] });
     const pick = ({ z, lowZPower, tap, tx, ty, mode }) => ({ z, lowZPower, tap, tx, ty, mode });
     assert.deepEqual(pick(d.speakers[0]), { z: null, lowZPower: null, tap: 0, tx: 3, ty: 2, mode: 'high-z' });
     assert.deepEqual(pick(d.speakers[1]), { z: 2.7, lowZPower: 40, tap: 30, tx: 5, ty: 6, mode: 'low-z' });
+});
+
+test('旧取付高は最初の所属ゾーンの天井と一致する場合だけ追従に変換する', () => {
+    const d = validateAndSanitizeProject({
+        zones: [
+            { x: 0, width: 4, height: 2.7 },
+            { x: 2, width: 4, height: '4' },
+            { x: 7, width: 2, height: null }
+        ],
+        speakers: [
+            { x: 1, y: 2, z: 2.7 + 1e-10 },
+            { x: 1, y: 2, z: 2.701 },
+            { x: 3, y: 2, z: 2.7 },
+            { x: 3, y: 2, z: 4 },
+            { x: 5, y: 2, z: 4 },
+            { x: 10, y: 2, z: 2.7 },
+            { x: 8, y: 2, z: 3 },
+            { x: 1, y: 2, z: null }
+        ]
+    });
+    // 天井高が空欄のゾーンは、従来どおり3mとして読み込むため、3mのスピーカーは追従になる。
+    assert.deepEqual(d.speakers.map(s => s.z), [null, 2.701, null, 4, null, 2.7, null, null]);
+    assert.equal(d.zones[2].height, 3);
+    const normalized = structuredClone(d);
+    assert.deepEqual(validateAndSanitizeProject(d), normalized);
+});
+
+test('読込時の取付高変換は保存基準に含まれ、未保存変更にならない', () => {
+    const project = validateAndSanitizeProject({
+        zones: [{ height: 2.7 }],
+        speakers: [{ x: 1, y: 2, z: 2.7 }]
+    });
+    assert.equal(project.speakers[0].z, null);
+    const saved = snapshotOf(project);
+    assert.equal(isDirty(project, saved), false);
+    assert.equal(isDirty({ ...project, zones: project.zones.map(z => ({ ...z, height: 3 })) }, saved), true);
 });
 
 test('ライブラリ: 名前の無い機種や null は除き、正しい仕様の値は変えない', () => {

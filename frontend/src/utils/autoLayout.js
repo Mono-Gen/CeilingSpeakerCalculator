@@ -461,9 +461,11 @@ const sampleCells = (vertices, grid, maxSamples, spend) => {
  * @param {{x:number,y:number}[]} p.vertices ゾーンの頂点
  * @param {object[]} p.speakers プロジェクトのスピーカーオブジェクト(model, x, y, tap ...)
  * @param {object[]} p.library スピーカーライブラリ
- * @param {number} p.height 天井高(m) / p.earLevel 耳の高さ(m)
+ * @param {number} p.height 単一ゾーンを評価する場合の天井高(m)
+ * @param {object[]} [p.zones] プロジェクトのゾーン。指定時はスピーカーの所属ゾーンから天井高を取る
+ * @param {number} p.earLevel 評価対象ゾーンの耳の高さ(m)
  */
-export const evaluateLayout = ({ vertices, speakers, library, height, earLevel, step = 0.25, frequency = 'broadband', radius = null, budget = EVAL_BUDGET }) => {
+export const evaluateLayout = ({ vertices, speakers, library, height, zones, earLevel, step = 0.25, frequency = 'broadband', radius = null, budget = EVAL_BUDGET }) => {
     const { minX, minY, maxX, maxY } = Acoustics.getBoundingBox(vertices);
     const bw = maxX - minX, bh = maxY - minY;
     const n = Math.max(1, speakers.length);
@@ -506,16 +508,17 @@ export const evaluateLayout = ({ vertices, speakers, library, height, earLevel, 
     }
 
     const active = speakers.filter(s => s.enabled !== false);
+    const ceilingHeights = speakers.map(s => zones ? Acoustics.getSpeakerZone(s, zones)?.height : height);
     const levels = [];
     let covered = 0, area = 0;
     for (const { x, y, weight } of points) {
         let anyCovers = false;
-        const spls = speakers.map(s => {
+        const spls = speakers.map((s, i) => {
             if (s.enabled === false) return -Infinity;
             if (!Acoustics.hasLineOfSight(s.x, s.y, x, y, vertices)) return -Infinity;
             if (radius !== null && dist(s.x, s.y, x, y) <= radius) anyCovers = true;
             const m = library.find(l => l.Model === s.model);
-            return Acoustics.getContribution(s, m, x, y, height, earLevel, frequency);
+            return Acoustics.getContribution(s, m, x, y, ceilingHeights[i], earLevel, frequency);
         });
         levels.push({ spl: Acoustics.sumSPL(spls), weight });
         area += weight;
