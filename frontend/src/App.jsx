@@ -14,6 +14,7 @@ import { legendGradient } from './utils/palette.js';
 import { generateLayout, evaluateLayout, computeAutoRadius, mergeAutoLayout } from './utils/autoLayout.js';
 import { detectLang, dateLocale, translate, render, msg, errorDetail } from './utils/i18n.js';
 import { loadSetting, saveSetting } from './utils/settings.js';
+import { formatProbeBand, probeWithoutLevel } from './utils/probeDisplay.js';
 import { createHistory, recordChange, undo as undoHistory, redo as redoHistory, canUndo, canRedo, snapshotOf, restoreSnapshot, isDirty, beginGesture, endGesture, breakCoalescing, mapHistory } from './utils/history.js';
 
 const h = React.createElement;
@@ -390,7 +391,6 @@ export const App = () => {
         );
         const placedModels = Array.from(new Set(zoneSpeakers.map(s => s.model)));
         const modelSpecs = placedModels.map(name => project.library.find(l => l.Model === name)).filter(Boolean);
-        if (modelSpecs.length === 0) return { spl: null, snr: null, fidelity: 'probe.none', fidColor: 'var(--fidelity-none)', rollOff: '0.0', effResponseMax: 0, effRangeMax: 0, sysResMin: 0, sysRanMin: 0 };
 
         const contribution = (s, frequency) => {
             if (!Acoustics.hasLineOfSight(s.x, s.y, p.x, p.y, zone.vertices)) return -Infinity;
@@ -399,6 +399,8 @@ export const App = () => {
         };
         const spls = zoneSpeakers.map(s => contribution(s, 'broadband'));
         const total = Acoustics.sumSPL(spls);
+        const unavailable = probeWithoutLevel(total);
+        if (unavailable) return unavailable;
 
         const fullRangeSpeakers = zoneSpeakers.filter(s => {
             const m = project.library.find(l => l.Model === s.model);
@@ -408,15 +410,14 @@ export const App = () => {
         // 文そのものではなく、文言のキーを持つ(言語を切り替えても計算し直さない)
         let fidelity = 'probe.subOnly'; let fidColor = 'var(--fidelity-none)';
         let rollOff = 0;
-        let total1k = 0, total4k = 0;
 
         if (fullRangeSpeakers.length > 0) {
             const spls1k = fullRangeSpeakers.map(s => contribution(s, 'f1k'));
             const spls2k = fullRangeSpeakers.map(s => contribution(s, 'f2k'));
             const spls4k = fullRangeSpeakers.map(s => contribution(s, 'f4k'));
-            total1k = Acoustics.sumSPL(spls1k);
+            const total1k = Acoustics.sumSPL(spls1k);
             const total2k = Acoustics.sumSPL(spls2k);
-            total4k = Acoustics.sumSPL(spls4k);
+            const total4k = Acoustics.sumSPL(spls4k);
             rollOff = Math.max(total1k - total2k, total1k - total4k);
 
             fidelity = 'probe.full'; fidColor = 'var(--fidelity-full)';
@@ -428,16 +429,16 @@ export const App = () => {
 
         const catalogResMax = Math.max(...modelSpecs.map(m => m.FreqResponse?.max || 16000));
         const catalogRanMax = Math.max(...modelSpecs.map(m => m.FreqRange?.max || 20000));
+        const catalogResMin = Math.min(...modelSpecs.map(m => m.FreqResponse?.min || 80));
+        const catalogRanMin = Math.min(...modelSpecs.map(m => m.FreqRange?.min || 60));
         const shiftFactor = Math.pow(2, -Math.max(0, rollOff) / 6);
         
         return { 
-            spl: isFinite(total) ? total.toFixed(1) : null, 
-            snr: isFinite(total) ? (total - (parseFloat(project.ambientNoise) || 0)).toFixed(1) : null,
-            fidelity, fidColor, rollOff: rollOff.toFixed(1),
-            effResponseMax: Math.round(catalogResMax * shiftFactor),
-            effRangeMax: Math.round(catalogRanMax * shiftFactor),
-            sysResMin: Math.min(...modelSpecs.map(m => m.FreqResponse?.min || 80)),
-            sysRanMin: Math.min(...modelSpecs.map(m => m.FreqRange?.min || 60))
+            spl: total.toFixed(1),
+            snr: (total - (parseFloat(project.ambientNoise) || 0)).toFixed(1),
+            fidelity, fidColor,
+            response: formatProbeBand(catalogResMin, Math.round(catalogResMax * shiftFactor)),
+            range: formatProbeBand(catalogRanMin, Math.round(catalogRanMax * shiftFactor))
         };
     }, [project.speakers, project.probes, project.zones, project.ambientNoise, project.library]);
 
@@ -858,8 +859,8 @@ export const App = () => {
                         h('span', { style: { opacity: 0.7 } }, 'SNR:'), h('span', { style: { color: 'var(--probe-snr)', fontWeight: 'bold' } }, probeValue.snr === null ? t('probe.noLevel') : probeValue.snr + ' dB'),
                         h('span', { style: { opacity: 0.7, gridColumn: '1 / -1', height: '1px', background: 'var(--probe-divider)', margin: '4px 0' } }),
                         h('span', { style: { opacity: 0.7 } }, t('probe.fidelity')), h('span', { style: { color: probeValue.fidColor, fontWeight: 'bold' } }, t(probeValue.fidelity)),
-                        h('span', { style: { opacity: 0.7 } }, t('probe.response')), h('span', { style: { fontWeight: 'bold' } }, `${probeValue.sysResMin} - ${probeValue.effResponseMax >= 1000 ? (probeValue.effResponseMax/1000).toFixed(1) + 'k' : probeValue.effResponseMax}Hz`),
-                        h('span', { style: { opacity: 0.7 } }, t('probe.range')), h('span', { style: { opacity: 0.8, fontSize: '0.8rem' } }, `${probeValue.sysRanMin} - ${probeValue.effRangeMax >= 1000 ? (probeValue.effRangeMax/1000).toFixed(1) + 'k' : probeValue.effRangeMax}Hz`)
+                        h('span', { style: { opacity: 0.7 } }, t('probe.response')), h('span', { style: { fontWeight: 'bold' } }, probeValue.response ?? t('probe.none')),
+                        h('span', { style: { opacity: 0.7 } }, t('probe.range')), h('span', { style: { opacity: 0.8, fontSize: '0.8rem' } }, probeValue.range ?? t('probe.none'))
                     )
                 ),
                 h('div', { className: 'heatmap-legend no-print' },

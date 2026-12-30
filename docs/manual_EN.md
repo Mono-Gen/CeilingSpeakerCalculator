@@ -49,7 +49,7 @@ Arrange equipment on the canvas and define the boundaries of your simulation.
 ### 3-1. Speaker Layout, Movement, and Deletion
 *   **Place**: Drag and drop any speaker model from the left **"Speaker Library"** panel onto the canvas.
 *   **Move**: Click on a placed speaker to select it (a yellow box will appear) and drag it to the desired position.
-*   **Adjust**: Select a speaker to edit its "Mounting Height", "Tap Wattage", or "ON/OFF" status individually in the left panel.
+*   **Adjust**: Select a speaker to edit its "Mounting Height (cm)", "Tap Wattage", or "ON/OFF" status individually in the left panel. Leave "Mounting Height (cm)" blank to follow the zone's "Ceiling Height (cm)". To set an individual height, enter a value below the ceiling height. The app keeps that value and uses the ceiling height if the ceiling is later lowered below it.
 *   **Delete**: Select a speaker and press the **[Delete]** or **[Backspace]** key on your keyboard, or click the **[Delete Speaker]** button in the left panel.
 *   **Edit and Rename Library Entry**: Click **[Manage]** in the library on the left panel, then the gear icon next to the speaker, to modify its specs. If you rename the "Model" and save, the new file is saved first and the old one is then deleted; speakers already placed in the open project follow the new name. A name already used by another speaker is refused.
 *   **Yellow Guide Lines on the Canvas**:

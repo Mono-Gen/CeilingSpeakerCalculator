@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Acoustics } from '../acoustics.js';
-import { effectiveMountHeight } from './mountHeight.js';
-import { evaluateLayout } from './autoLayout.js';
+import { effectiveEarHeight, effectiveMountHeight } from './mountHeight.js';
+import { computeAutoRadius, evaluateLayout } from './autoLayout.js';
 import { createHistory, recordChange, restoreSnapshot, undo } from './history.js';
 
 const model = { Model: 'C', Sensitivity: 86, ProgramPower: 1, Profiles: { broadband: 110 } };
@@ -11,6 +11,22 @@ const rectangle = (left, right, bottom) => [
 ];
 const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} ≠ ${expected}`);
 const onAxis = (mountHeight, earLevel) => 86 - 20 * Math.log10(mountHeight - earLevel);
+
+test('無効な耳高は1.2 m、0 mは有効。天井型とボックス型の軸上音圧も同じ耳高を使う', () => {
+    const speaker = { x: 0, y: 0, z: null, tx: 0, ty: 0 };
+    const box = { ...model, FormFactor: 'box' };
+    for (const raw of [null, undefined, '', ' ', 'x', '1m', -1, '-1', NaN, Infinity, 'Infinity', false, []]) {
+        assert.equal(effectiveEarHeight(raw), 1.2);
+        close(Acoustics.getContribution(speaker, model, 0, 0, 3, raw), onAxis(3, 1.2));
+        close(Acoustics.getContribution(speaker, box, 0, 0, 3, raw), onAxis(3, 1.2));
+    }
+    for (const raw of [0, '0']) {
+        assert.equal(effectiveEarHeight(raw), 0);
+        close(Acoustics.getContribution(speaker, model, 0, 0, 3, raw), onAxis(3, 0));
+    }
+    assert.equal(effectiveEarHeight('1.5'), 1.5);
+    assert.deepEqual(computeAutoRadius(model, { height: 3, earLevel: null }), { error: 'invalid-height' });
+});
 
 test('天井高の入力中も個別値を保持し、ほかのゾーンの取付高を変えない。Undo で元の取付高に戻る', () => {
     const original = {

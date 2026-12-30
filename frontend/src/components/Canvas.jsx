@@ -4,7 +4,7 @@ import Acoustics from '../acoustics.js';
 import { heatColor } from '../utils/palette.js';
 import { readCanvasColors } from '../utils/canvasColors.js';
 import { activeSpeakersIn } from '../utils/heatmapGrid.js';
-import { effectiveMountHeight } from '../utils/mountHeight.js';
+import { effectiveEarHeight, effectiveMountHeight } from '../utils/mountHeight.js';
 
 const h = React.createElement;
 
@@ -129,9 +129,7 @@ export const Canvas = ({ t, project, updProj, updZone, interactionMode, addSpk, 
                         let spls = zoneSpeakers.map(s => {
                             if (!Acoustics.hasLineOfSight(s.x, s.y, px, py, z.vertices)) return -Infinity;
                             const m = library.find(l => l.Model === s.model);
-                            const zEar = parseFloat(z.earLevel);
-                            const safeEar = isNaN(zEar) ? 1.2 : zEar;
-                            return Acoustics.getContribution(s, m, px, py, speakerZones.get(s)?.height, safeEar, project.frequency);
+                            return Acoustics.getContribution(s, m, px, py, speakerZones.get(s)?.height, z.earLevel, project.frequency);
                         });
                         const t = Acoustics.sumSPL(spls);
                         const val = disp === 'snr' ? t - project.ambientNoise : t;
@@ -208,10 +206,9 @@ export const Canvas = ({ t, project, updProj, updZone, interactionMode, addSpk, 
             const m = library.find(l => l.Model === s.model);
             if (!m) return;
             const z = speakerZones.get(s);
-            const zEar = parseFloat(z?.earLevel);
-            const safeEar = isNaN(zEar) ? 1.2 : zEar;
+            const earHeight = effectiveEarHeight(z?.earLevel);
             const mountHeight = effectiveMountHeight(s.z, z?.height);
-            const h_throw = Math.max(0.01, mountHeight - safeEar);
+            const h_throw = Math.max(0.01, mountHeight - earHeight);
             // 計算側(getContribution)と同じビーム角を使い、円とヒートマップを一致させる
             const cov = Acoustics.getCeilingBeam(m, project.frequency || 'broadband');
             const isEnabled = s.enabled !== false;
@@ -297,8 +294,7 @@ export const Canvas = ({ t, project, updProj, updZone, interactionMode, addSpk, 
             drawLabel(s.model + ' (' + pwrLabel + ')', p.x, p.y + (isBox ? 32 : 28), isEnabled ? colors.label : colors.labelDisabled, labelPrint);
             
             if (isBox) {
-                const ze = parseFloat(z?.earLevel) || 0;
-                const dz = mountHeight - ze;
+                const dz = mountHeight - earHeight;
                 const dx = s.tx - s.x;
                 const dy = s.ty - s.y;
                 const distXY = Math.sqrt(dx * dx + dy * dy);

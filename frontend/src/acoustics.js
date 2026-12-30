@@ -1,4 +1,4 @@
-import { effectiveMountHeight } from './utils/mountHeight.js';
+import { effectiveEarHeight, effectiveMountHeight } from './utils/mountHeight.js';
 
 export const Acoustics = {
     /**
@@ -118,7 +118,7 @@ export const Acoustics = {
 
         // 3. Distance and Directivity Calculation
         const sz = effectiveMountHeight(s.z, zh);
-        const ze = parseFloat(ear) || 0;
+        const ze = effectiveEarHeight(ear);
         const dx = x - s.x;
         const dy = y - s.y;
         const dz = sz - ze;
