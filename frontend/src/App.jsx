@@ -14,7 +14,7 @@ import { legendGradient } from './utils/palette.js';
 import { generateLayout, evaluateLayout, computeAutoRadius, mergeAutoLayout } from './utils/autoLayout.js';
 import { detectLang, dateLocale, translate, render, msg, errorDetail } from './utils/i18n.js';
 import { loadSetting, saveSetting } from './utils/settings.js';
-import { formatProbeBand, probeWithoutLevel } from './utils/probeDisplay.js';
+import { calculateProbeDisplay } from './utils/probeDisplay.js';
 import { createHistory, recordChange, undo as undoHistory, redo as redoHistory, canUndo, canRedo, snapshotOf, restoreSnapshot, isDirty, beginGesture, endGesture, breakCoalescing, mapHistory } from './utils/history.js';
 
 const h = React.createElement;
@@ -383,64 +383,11 @@ export const App = () => {
         showToast(msg('toast.cleared', { n }), 'info');
     };
 
-    const probeValue = useMemo(() => {
-        const p = project.probes[0];
-        const zone = project.zones.find(z => Acoustics.isPointInPolygon(p.x, p.y, z.vertices)) || project.zones[0];
-        const zoneSpeakers = project.speakers.filter(s => 
-            s.enabled !== false && Acoustics.isPointInPolygon(s.x, s.y, zone.vertices)
-        );
-        const placedModels = Array.from(new Set(zoneSpeakers.map(s => s.model)));
-        const modelSpecs = placedModels.map(name => project.library.find(l => l.Model === name)).filter(Boolean);
-
-        const contribution = (s, frequency) => {
-            if (!Acoustics.hasLineOfSight(s.x, s.y, p.x, p.y, zone.vertices)) return -Infinity;
-            const speakerZone = Acoustics.getSpeakerZone(s, project.zones);
-            return Acoustics.getContribution(s, project.library.find(l => l.Model === s.model), p.x, p.y, speakerZone?.height, zone.earLevel, frequency);
-        };
-        const spls = zoneSpeakers.map(s => contribution(s, 'broadband'));
-        const total = Acoustics.sumSPL(spls);
-        const unavailable = probeWithoutLevel(total);
-        if (unavailable) return unavailable;
-
-        const fullRangeSpeakers = zoneSpeakers.filter(s => {
-            const m = project.library.find(l => l.Model === s.model);
-            return m && m.Type !== 'subwoofer';
-        });
-
-        // 文そのものではなく、文言のキーを持つ(言語を切り替えても計算し直さない)
-        let fidelity = 'probe.subOnly'; let fidColor = 'var(--fidelity-none)';
-        let rollOff = 0;
-
-        if (fullRangeSpeakers.length > 0) {
-            const spls1k = fullRangeSpeakers.map(s => contribution(s, 'f1k'));
-            const spls2k = fullRangeSpeakers.map(s => contribution(s, 'f2k'));
-            const spls4k = fullRangeSpeakers.map(s => contribution(s, 'f4k'));
-            const total1k = Acoustics.sumSPL(spls1k);
-            const total2k = Acoustics.sumSPL(spls2k);
-            const total4k = Acoustics.sumSPL(spls4k);
-            rollOff = Math.max(total1k - total2k, total1k - total4k);
-
-            fidelity = 'probe.full'; fidColor = 'var(--fidelity-full)';
-            if (rollOff > 3)  { fidelity = 'probe.good';     fidColor = 'var(--fidelity-good)'; }
-            if (rollOff > 6)  { fidelity = 'probe.muffled';  fidColor = 'var(--fidelity-muffled)'; }
-            if (rollOff > 10) { fidelity = 'probe.poor';     fidColor = 'var(--fidelity-poor)'; }
-            if (rollOff > 15) { fidelity = 'probe.veryPoor'; fidColor = 'var(--fidelity-very-poor)'; }
-        }
-
-        const catalogResMax = Math.max(...modelSpecs.map(m => m.FreqResponse?.max || 16000));
-        const catalogRanMax = Math.max(...modelSpecs.map(m => m.FreqRange?.max || 20000));
-        const catalogResMin = Math.min(...modelSpecs.map(m => m.FreqResponse?.min || 80));
-        const catalogRanMin = Math.min(...modelSpecs.map(m => m.FreqRange?.min || 60));
-        const shiftFactor = Math.pow(2, -Math.max(0, rollOff) / 6);
-        
-        return { 
-            spl: total.toFixed(1),
-            snr: (total - (parseFloat(project.ambientNoise) || 0)).toFixed(1),
-            fidelity, fidColor,
-            response: formatProbeBand(catalogResMin, Math.round(catalogResMax * shiftFactor)),
-            range: formatProbeBand(catalogRanMin, Math.round(catalogRanMax * shiftFactor))
-        };
-    }, [project.speakers, project.probes, project.zones, project.ambientNoise, project.library]);
+    const { speakers, probes, zones, ambientNoise, library } = project;
+    const probeValue = useMemo(
+        () => calculateProbeDisplay({ speakers, probes, zones, ambientNoise, library }),
+        [speakers, probes, zones, ambientNoise, library]
+    );
 
     // Go Native dialog actions
     const selectBlueprintFile = () => {

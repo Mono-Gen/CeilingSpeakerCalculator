@@ -55,6 +55,8 @@ Speakers cannot reproduce all frequencies at the same volume. This tool dynamica
 1. **High-Frequency Side ($targetHz > res.max$)**: The tool calculates the frequency width (octaves) from the ±3dB point to the -10dB point. Based on a 7 dB attenuation over this interval, it dynamically derives and applies the high-frequency attenuation slope (dB/oct) as `7 / octaves`.
 2. **Low-Frequency Side ($targetHz < res.min$)**: To simulate the physical cutoff characteristics of the speaker cabinet (e.g., 4th-order filter) and prevent overestimation, a steep **fixed slope of 24 dB/oct** is applied as a safety margin.
 
+The probe's Response and Range use the published specifications of speakers whose direct sound reaches the probe. When only subwoofers reach it, the probe displays their published values. If high-frequency correction puts the upper limit below the lower limit, that field displays “N/A”.
+
 > [!NOTE]
 > **⚠️ Limitations of the Approximation Model**
 > The roll-off calculations in this tool are based on a simplified cutoff slope interpolation. The steep 24 dB/oct slope on the low-frequency side makes bass leak predictions more realistic and safer, but actual performance can vary depending on the enclosure design and installation context. For precise verification, perform on-site acoustic measurements.
