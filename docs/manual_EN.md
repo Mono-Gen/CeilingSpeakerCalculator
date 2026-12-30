@@ -48,7 +48,7 @@ Arrange equipment on the canvas and define the boundaries of your simulation.
 
 ### 3-1. Speaker Layout, Movement, and Deletion
 *   **Place**: Drag and drop any speaker model from the left **"Speaker Library"** panel onto the canvas.
-*   **Move**: Click on a placed speaker to select it (a yellow box will appear) and drag it to the desired position.
+*   **Move**: Click a placed speaker to select it, then drag it to move it. The icon turns white when you select a speaker that is ON. An OFF speaker's icon stays gray.
 *   **Adjust**: Select a speaker to change its own settings under "Selected Speaker" in the left panel.
     *   **Connection Mode**: Choose **High-Z** or **Low-Z**. You cannot switch if the model supports only one of them.
     *   **Tap (W)**: In High-Z, choose the wattage.
@@ -199,7 +199,7 @@ Use the "SPL Range" and "SNR Range" input fields on the left panel to customize 
 
 ## 7. Saving and Printing Reports
 *   **Save**: Saves your design (room layouts and speaker configurations) as a **.json file** to your computer. The button reads **[Save...]** at first and **[Save]** once the file location is set. For a blueprint you selected, the file does not contain the image itself, only a reference to the image file (an older file with the image embedded keeps it). You can also press **`Ctrl + S`** (`Cmd + S` on macOS); it does not work while you are using an input field or a drop-down list.
+*   **Load**: Open a saved .json file to resume your project. If the JSON format is broken, the app shows a load error. If you select an empty file, it stays closed and no message appears. If a readable project is missing settings, the app fills them in with defaults.
 *   **Save As...**: Saves to another file. If you choose a different folder, the blueprint image is copied there too. If the image cannot be copied, the project is still saved and a message tells you.
-*   **Speaker specs in a project**: A project file contains the specs of the speakers it uses. If your library has a speaker with the same name but different specs, the project keeps using its own specs, so results match those at the time of saving. Your library is not changed, and a message lists the affected models.
-*   **Load**: Open a saved .json file to resume your project (automatically sanitizes and fills in default values if the file is corrupted or missing essential fields).
+*   **Speaker specs in a project**: When you open a project, the app automatically adds models from the file that are missing from your library. If a placed model already exists in the library with different specs, the speaker list and calculations use the project's specs. The saved library files are not overwritten, and a message lists the affected models.
 *   **Report**: Click **[Report]** in the upper right. It switches to a clean print view listing all equipment details and the heatmap. You can print it to paper or save it as a PDF.

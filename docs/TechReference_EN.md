@@ -51,7 +51,7 @@ For box subwoofers, the stored horizontal, vertical and per-frequency coverage a
 ---
 
 ## 3. Dynamic Frequency Response Roll-off
-Speakers cannot reproduce all frequencies at the same volume. This tool dynamically calculates the attenuation capability (slope) of each speaker using the `Freq Response (±3dB point)` and `Freq Range (-10dB point)` values from the specs, and applies it to the sound pressure at 1kHz and 4kHz.
+Speaker output varies with frequency. The app uses the published `Freq Response (±3dB point)` and `Freq Range (-10dB point)` to adjust sound pressure at 1 kHz, 2 kHz, and 4 kHz.
 
 ### Slope Derivation Algorithm
 1. **High-Frequency Side ($targetHz > res.max$)**: The tool calculates the frequency width (octaves) from the ±3dB point to the -10dB point. Based on a 7 dB attenuation over this interval, it dynamically derives and applies the high-frequency attenuation slope (dB/oct) as `7 / octaves`.
@@ -70,7 +70,7 @@ When combining the sound pressure from multiple speakers operating simultaneousl
 
 $$Total SPL = 10 \log_{10} \left( \sum_{i=1}^{n} 10^{\frac{SPL_i}{10}} \right)$$
 
-- **Handling Silence**: If there is no valid speaker sound pressure to calculate (e.g., no speakers placed, or all speakers blocked by obstructions), the combined SPL returns `-Infinity dB` (representing true silence) rather than `0 dB`. Consequently, the probe readout on the UI displays `"N/A"`.
+- **Handling Silence**: When no sound reaches the listener point, the combined SPL is `-Infinity dB`. In the Listener Point panel, SPL and SNR show “N/A dB” in English and “なし” in Japanese.
 
 > [!TIP]
 > **📢 Acoustic Guide for Beginners: 80 dB + 80 dB Does Not Equal 160 dB**
@@ -98,18 +98,18 @@ Even if both 1kHz and 4kHz are strong, this method correctly detects a "muffled"
 
 | Evaluation | rollOff (larger of 1kHz − 2kHz and 1kHz − 4kHz) | Auditory Quality Impression |
 |---|---|---|
-| **Full** | 0 to 3 dB | Extremely clear sound matching catalog specs. Speech and music sound natural. |
-| **Good** | 3 to 6 dB | Sufficiently clear. Excellent for speech intelligibility. |
-| **Muffled** | 6 to 10 dB | High frequencies are weakened; the sound feels slightly "muffled." |
-| **Poor** | 10 to 15 dB | Consonants like "s," "t," and "k" become harder to distinguish. |
-| **Very Poor** | 15 dB or more | Severely muffled sound. Speech is difficult to understand. |
+| **Full** | Up to 3 dB | Extremely clear sound matching catalog specs. Speech and music sound natural. |
+| **Good** | Over 3 dB, up to 6 dB | Sufficiently clear. Excellent for speech intelligibility. |
+| **Muffled** | Over 6 dB, up to 10 dB | High frequencies are weakened; the sound feels slightly "muffled." |
+| **Poor** | Over 10 dB, up to 15 dB | Consonants like "s," "t," and "k" become harder to distinguish. |
+| **Very Poor** | Over 15 dB | Severely muffled sound. Speech is difficult to understand. |
 
 > [!IMPORTANT]
 > **⚠️ Obstruction and Zone Boundary Rules**:
 > For both SPL probes and Fidelity calculations, only speakers located within the same zone (room) as the probe are included. This accounts for wall shielding (zone boundaries) and prevents sound from adjacent rooms from erroneously bleeding through.
 > 
 > **⚠️ Subwoofer Treatment**:
-> Subwoofers are dedicated to low bass and do not reproduce high frequencies (4kHz). Therefore, in areas covered only by subwoofers, Fidelity displays `N/A (Sub Only)`, which represents physically correct behavior.
+> Subwoofers are dedicated to low bass and do not reproduce high frequencies (4kHz). When only subwoofer sound reaches the listener point, Fidelity displays “N/A (Sub Only)”.
 
 ---
 
