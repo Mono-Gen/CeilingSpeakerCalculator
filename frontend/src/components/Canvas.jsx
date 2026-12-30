@@ -4,6 +4,7 @@ import Acoustics from '../acoustics.js';
 import { heatColor } from '../utils/palette.js';
 import { readCanvasColors } from '../utils/canvasColors.js';
 import { activeSpeakersIn } from '../utils/heatmapGrid.js';
+import { keepCenter } from '../utils/canvasView.js';
 import { effectiveEarHeight, effectiveMountHeight } from '../utils/mountHeight.js';
 
 const h = React.createElement;
@@ -11,6 +12,8 @@ const h = React.createElement;
 export const Canvas = ({ t, project, updProj, updZone, interactionMode, addSpk, actZone, setActZone, selSpk, setSelSpk, selVertex, setSelVertex, disp, library, isPrinting, centerToken, dragEpochRef, heatStep, onProbeClick, onEditStart, onEditEnd }) => {
     const canvasRef = useRef(null);
     const [view, setView] = useState({ x: 100, y: 100 });
+    const [size, setSize] = useState(null);
+    const sizeRef = useRef(null);
     const [drag, setDrag] = useState(null);
     const [img, setImg] = useState(null);
     const [mPos, setMPos] = useState({ x: 0, y: 0 });
@@ -67,6 +70,25 @@ export const Canvas = ({ t, project, updProj, updZone, interactionMode, addSpk, 
             });
         }
     }, [centerToken]);
+
+    // 窓の大きさなどで表示領域が変わったら描き直す(描き直さないと、前の大きさの図が引き伸ばされる)。
+    // 印刷中は紙用の配置に変わるため監視を止める。監視の開始時にも 1 回呼ばれるので、その間の変化は印刷後に反映される。
+    useEffect(() => {
+        const box = canvasRef.current?.parentElement;
+        if (!box || isPrinting) return;
+        const observer = new ResizeObserver(() => {
+            const prev = sizeRef.current;
+            const next = { width: box.clientWidth, height: box.clientHeight };
+            // 最小化などで表示領域がなくなった間は、前の大きさを覚えておく
+            if (next.width === 0 || next.height === 0) return;
+            if (prev && prev.width === next.width && prev.height === next.height) return;
+            sizeRef.current = next;
+            if (prev) setView(v => keepCenter(v, prev, next));
+            setSize(next);
+        });
+        observer.observe(box);
+        return () => observer.disconnect();
+    }, [isPrinting]);
 
     const w2s = (wx, wy) => ({ x: view.x + wx * scale, y: view.y + wy * scale });
     const s2w = (sx, sy) => ({ x: (sx - view.x) / scale, y: (sy - view.y) / scale });
@@ -331,7 +353,7 @@ export const Canvas = ({ t, project, updProj, updZone, interactionMode, addSpk, 
             const d = Math.sqrt(Math.pow(mPos.x - drag.sx, 2) + Math.pow(mPos.y - drag.sy, 2));
             ctx.fillStyle = colors.calibrate; ctx.font = `12px ${fontFamily}`; ctx.fillText(Math.round(d) + 'px', mPos.x + 10, mPos.y + 10);
         }
-    }, [project.speakers, project.zones, heatStep, project.heatmapRange, project.snrRange, project.frequency, project.ambientNoise, project.showHeatmap, library, img, view, drag, mPos, actZone, selSpk, disp, scale, isPrinting, t]);
+    }, [project.speakers, project.zones, heatStep, project.heatmapRange, project.snrRange, project.frequency, project.ambientNoise, project.showHeatmap, library, img, view, size, drag, mPos, actZone, selSpk, disp, scale, isPrinting, t]);
 
     const md = (e) => {
         // マウスを押してから離すまでを 1 つのジェスチャーとして履歴に伝える(ドラッグ全体が元に戻す 1 回分になる)
