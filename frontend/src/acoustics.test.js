@@ -78,3 +78,68 @@ test('getCoverageRadius: 距離減衰を含むため、公称半角の tan よ�
     const ratio = A.getCoverageRadius(90, h) / (h * Math.tan(45 * Math.PI / 180));
     assert.ok(ratio > 0.6 && ratio < 0.9, `${ratio}`);
 });
+
+const boxModel = {
+    Type: 'full-range', FormFactor: 'box', Sensitivity: 86, ProgramPower: 1,
+    H_Beam: 120, V_Beam: 90, Profiles: { broadband: 120, f1k: 105, f2k: 90, f4k: 45 }
+};
+const boxSpeaker = { x: 0, y: 0, tx: Math.sqrt(3), ty: 0 };
+
+test('ボックス型サブウーファーは保存済みの水平・垂直角度によらず 180 度で計算する', () => {
+    const m = { ...boxModel, Type: 'subwoofer' };
+    assert.deepEqual(A.getBoxBeam(m), { hBeam: 180, vBeam: 180 });
+    // 耳高と取付高が等しいので、点 (1, 1) は水平方向に 45 度、距離は √2 m。
+    const horizontal = A.getContribution(boxSpeaker, m, 1, 1, 1.2, 1.2);
+    close(horizontal, 86 - 20 * Math.log10(Math.SQRT2) - 1.5);
+    // 高さの差 1 m で、軸は下向き 30 度、受聴点は 60 度。垂直方向の差は 30 度。
+    const vertical = A.getContribution(boxSpeaker, m, 1 / Math.sqrt(3), 0, 2, 1);
+    close(vertical, 86 - 20 * Math.log10(2 / Math.sqrt(3)) - 2 / 3);
+    assert.equal(A.getContribution(boxSpeaker, m, -1, 0, 1.2, 1.2), -Infinity);
+});
+
+test('ボックス型サブウーファーは周波数別 Profiles をすべて 180 度とし、DI 補正を適用する', () => {
+    const subwoofer = { ...boxModel, Type: 'subwoofer' };
+    const withDi = { ...subwoofer, Specs: [{ start: 0, end: 4000, di: 10 * Math.log10(4) }] };
+    for (const freq of ['broadband', 'f1k', 'f2k', 'f4k']) {
+        assert.deepEqual(A.getBoxBeam(subwoofer, freq), { hBeam: 180, vBeam: 180 });
+        // 公称 Q=1、DI から求めた Q=4 なので両軸の角度は半分になる。
+        const { hBeam, vBeam } = A.getBoxBeam(withDi, freq);
+        close(hBeam, 90);
+        close(vBeam, 90);
+        close(A.getContribution(boxSpeaker, withDi, 1, 1, 1.2, 1.2, freq),
+            86 - 20 * Math.log10(Math.SQRT2) - 6);
+    }
+});
+
+test('ボックス型フルレンジの SPL は周波数比と DI の従来の定義に従う', () => {
+    const rad = Math.PI / 12;
+    const x = 2 * Math.cos(rad);
+    const y = 2 * Math.sin(rad);
+    // 2 kHz の周波数比は 90/120。水平角は 90 度なので、軸外 15 度の損失は 6/9 dB。
+    assert.deepEqual(A.getBoxBeam(boxModel, 'f2k'), { hBeam: 90, vBeam: 67.5 });
+    close(A.getContribution(boxSpeaker, boxModel, x, y, 1.2, 1.2, 'f2k'),
+        86 - 20 * Math.log10(2) - 2 / 3);
+
+    const withDi = { ...boxModel, Specs: [{ start: 1800, end: 2200, di: 10 * Math.log10(12), sens: 2 }] };
+    // 公称 Q=3、目標 Q=12。周波数補正後の角度をさらに半分にし、感度に 2 dB を足す。
+    const { hBeam, vBeam } = A.getBoxBeam(withDi, 'f2k');
+    close(hBeam, 45);
+    close(vBeam, 33.75);
+    close(A.getContribution(boxSpeaker, withDi, x, y, 1.2, 1.2, 'f2k'),
+        88 - 20 * Math.log10(2) - 8 / 3);
+});
+
+test('型を戻す際に元の角度を使えるよう、モデルと Profiles を保持する', () => {
+    const original = { ...boxModel, Type: 'subwoofer' };
+    const m = Object.freeze({ ...original, Profiles: Object.freeze({ ...original.Profiles }) });
+    A.getBoxBeam(m, 'f2k');
+    A.getContribution(boxSpeaker, m, 1, 1, 1.2, 1.2, 'f2k');
+    assert.deepEqual(m, original);
+    assert.deepEqual(A.getBoxBeam({ ...m, Type: 'full-range' }, 'f2k'), { hBeam: 90, vBeam: 67.5 });
+});
+
+test('天井型サブウーファーは周波数別 Profiles を使う', () => {
+    const m = { ...boxModel, FormFactor: 'ceiling', Type: 'subwoofer', Profiles: { broadband: 120, f2k: 60 } };
+    assert.equal(A.getCeilingBeam(m, 'f2k'), 60);
+    close(A.getContribution(boxSpeaker, m, 1, 0, 2, 1, 'f2k'), 86 - 20 * Math.log10(Math.SQRT2) - 13.5);
+});

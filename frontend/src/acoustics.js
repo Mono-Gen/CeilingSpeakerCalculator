@@ -1,4 +1,5 @@
 import { effectiveEarHeight, effectiveMountHeight } from './utils/mountHeight.js';
+import { getSpeakerPower } from './utils/speakerPower.js';
 
 export const Acoustics = {
     /**
@@ -62,6 +63,26 @@ export const Acoustics = {
         return profileBeam;
     },
 
+    // フルレンジに戻したときに角度を復元できるよう、サブウーファーの 180 度は計算時だけ適用する。
+    getBoxBeam: (m, freq = 'broadband') => {
+        const isSubwoofer = m.Type === 'subwoofer';
+        const bbBeam = isSubwoofer ? 180 : (m.Profiles?.broadband || 110);
+        const freqBeam = isSubwoofer ? 180 : (m.Profiles?.[freq || 'broadband'] || bbBeam);
+        const nominalH = isSubwoofer ? 180 : (m.H_Beam || bbBeam);
+        const nominalV = isSubwoofer ? 180 : (m.V_Beam || bbBeam);
+        let ratio = freqBeam / bbBeam;
+
+        const spec = Acoustics.getSpec(m, freq);
+        if (spec && spec.di) {
+            const nominalQ = (nominalH > 0 && nominalV > 0) ? Math.max(1, 32400 / (nominalH * nominalV)) : 1;
+            const targetQ = Math.pow(10, spec.di / 10);
+            const rawRatio = Math.sqrt(nominalQ / targetQ);
+            ratio *= Math.max(0.3, Math.min(2.0, rawRatio));
+        }
+
+        return { hBeam: nominalH * ratio, vBeam: nominalV * ratio };
+    },
+
     /**
      * 受音面で「軸上(直下)より 6dB 落ち」となる円の半径(m)。Yamaha CISSCA のカバーエリアの定義と同じ。
      * 数値反復法により (距離減衰) + (指向性減衰) = 6dB となる角度を求め、throwHeight(取付高-耳高) を掛ける。
@@ -110,8 +131,7 @@ export const Acoustics = {
         // 2. Pro-Spec Selection (DI and Sensitivity Offset)
         const spec = Acoustics.getSpec(m, freq);
         const isBox = m.FormFactor === 'box';
-        const isLz = !m.Taps || s.mode === 'low-z';
-        const pwr = isLz ? (s.lowZPower !== null && s.lowZPower !== undefined ? s.lowZPower : (m.ProgramPower || m.MaxPower || 0)) : s.tap;
+        const { power: pwr } = getSpeakerPower(s, m);
         if (pwr <= 0) return -Infinity;
 
         const baseSens = m.Sensitivity + (spec ? (spec.sens || 0) : 0) + bandGain;
@@ -125,7 +145,7 @@ export const Acoustics = {
         const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
         
         let angle = 0;
-        let beam = (m.Profiles && m.Profiles[freq || 'broadband']) || 110;
+        let beam;
 
         if (isBox) {
             const ax = s.tx - s.x; const ay = s.ty - s.y; const az = ze - sz;
@@ -167,25 +187,10 @@ export const Acoustics = {
                 const theta_h = Math.atan2(Math.abs(d_left), Math.max(0.001, d_front)) * 180 / Math.PI;
                 const theta_v = Math.atan2(Math.abs(d_up), Math.max(0.001, d_front)) * 180 / Math.PI;
 
-                const bbBeam = m.Profiles?.broadband || 110;
-                const freqBeam = (m.Profiles && m.Profiles[freq || 'broadband']) || bbBeam;
-                let ratio = freqBeam / bbBeam;
-
-                if (spec && spec.di) {
-                    const hb = m.H_Beam || bbBeam;
-                    const vb = m.V_Beam || bbBeam;
-                    const nominalQ = (hb > 0 && vb > 0) ? Math.max(1, 32400 / (hb * vb)) : 1;
-                    const targetQ  = Math.pow(10, spec.di / 10);
-                    const rawRatio = Math.sqrt(nominalQ / targetQ);
-                    ratio *= Math.max(0.3, Math.min(2.0, rawRatio));
-                }
-
-                const hBeam = (m.H_Beam || bbBeam) * ratio;
-                const vBeam = (m.V_Beam || bbBeam) * ratio;
-
                 // Hard cutoff: assumes ideal rear rejection
                 if (angle >= 90) return -Infinity;
 
+                const { hBeam, vBeam } = Acoustics.getBoxBeam(m, freq);
                 // Apply separate horizontal & vertical parabolic directivity loss
                 const lossH = -6.0 * Math.pow(theta_h / (hBeam / 2), 2);
                 const lossV = -6.0 * Math.pow(theta_v / (vBeam / 2), 2);

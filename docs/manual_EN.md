@@ -59,7 +59,7 @@ Arrange equipment on the canvas and define the boundaries of your simulation.
 *   **Edit and Rename Library Entry**: Click **[Manage]** in the library on the left panel, then the gear icon next to the speaker, to modify its specs. If you rename the "Model Name" and save, the new file is saved first and the old one is then deleted; speakers already placed in the open project follow the new name. A name already used by another speaker is refused.
 *   **Guide Lines on the Canvas**:
     *   **Yellow Solid Circle (Ceiling Speakers)**: Represents the **coverage area** of the speaker. It marks the boundary where the Sound Pressure Level (SPL) drops by **-6dB** relative to directly beneath the speaker. For ideal coverage, arrange them so that these circles overlap. The circle is only a guide: parts outside the walls are cut off, but it does not show sound blocked by walls. Check the heatmap to see where sound reaches. No circle is shown for subwoofers or speakers that are OFF.
-    *   **Dashed Lines and Yellow Handle (Box Speakers)**: Shown when the speaker is selected. The yellow dashed line is the **pointing direction (center axis)**, and the yellow handle at its end is the **aiming target**. Drag the target to change the direction and downward tilt. The faint white dashed lines on both sides are a **guide to the horizontal coverage angle**.
+    *   **Dashed Lines and Yellow Handle (Box Speakers)**: Shown when the speaker is selected. The yellow dashed line is the **pointing direction (center axis)**, and the yellow handle at its end is the **aiming target**. Drag the target to change the direction and downward tilt. The faint white dashed lines on both sides are a **guide to the horizontal coverage angle**. They use the same angle as the calculation, including corrections for frequency and per-band DI.
 
 ### 3-2. Managing Zones (Rooms/Areas)
 Define the room boundaries for the acoustic simulation.
@@ -129,7 +129,7 @@ If you are registering a new speaker or editing an existing one, input specifica
 **Entering coverage angles (depends on the form factor)**
 *   **Box speakers (Surface/Box Speaker)**: Enter both **Horizontal (H)** and **Vertical (V)**.
 *   **Ceiling speakers**: Enter **Broadband (Avg.)** (e.g., `120` °). **4kHz (Strict / Auto)** is filled in with 0.75 times the broadband value (rounded to a whole number). If the catalog gives a 4kHz value, you can type it instead (the label changes to "Manual").
-*   **Subwoofers**: There is no coverage angle input field. Ceiling types are calculated at 180°.
+*   **Subwoofers**: There is no coverage angle input field. Both ceiling and box types are calculated from 180° (models with per-band DI are corrected). For box types, the horizontal and vertical values entered earlier are kept and used again if you switch back to full-range.
 
 > [!TIP]
 > **🔌 Low-Z (Low Impedance) vs. High-Z (High Impedance)**

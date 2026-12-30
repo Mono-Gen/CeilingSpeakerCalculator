@@ -6,6 +6,7 @@ import { readCanvasColors } from '../utils/canvasColors.js';
 import { activeSpeakersIn } from '../utils/heatmapGrid.js';
 import { keepCenter } from '../utils/canvasView.js';
 import { effectiveEarHeight, effectiveMountHeight } from '../utils/mountHeight.js';
+import { getSpeakerPower } from '../utils/speakerPower.js';
 
 const h = React.createElement;
 
@@ -262,7 +263,7 @@ export const Canvas = ({ t, project, updProj, updZone, interactionMode, addSpk, 
             // 2. Target Handle and Guide Line (Only for selected box speakers)
             if (isBox && s.id === selSpk) {
                 const tp = w2s(s.tx, s.ty);
-                const hBeam = m.H_Beam || (m.Profiles && m.Profiles[project.frequency || 'broadband']) || 110;
+                const { hBeam } = Acoustics.getBoxBeam(m, project.frequency || 'broadband');
                 const angleToTarget = Math.atan2(s.ty - s.y, s.tx - s.x);
                 const halfBeamRad = (hBeam / 2) * Math.PI / 180;
 
@@ -308,8 +309,8 @@ export const Canvas = ({ t, project, updProj, updZone, interactionMode, addSpk, 
                 ctx.strokeStyle = colors.disabledCross; ctx.lineWidth = 2; ctx.stroke();
             }
             
-            const isLz = !m.Taps || s.mode === 'low-z';
-            const pwrLabel = isLz ? m.ProgramPower + 'W' : s.tap + 'W';
+            const { power } = getSpeakerPower(s, m);
+            const pwrLabel = power + 'W';
             
             ctx.font = `bold 10px ${fontFamily}`;
             const labelPrint = isEnabled ? colors.labelPrint : colors.labelDisabled;

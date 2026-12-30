@@ -3,6 +3,7 @@ import Icon from '../assets/icons.jsx';
 import Acoustics from '../acoustics.js';
 import { isAutoLayoutModel } from '../utils/autoLayout.js';
 import { effectiveCeilingHeight, effectiveMountHeight } from '../utils/mountHeight.js';
+import { getLowZPower } from '../utils/speakerPower.js';
 
 const h = React.createElement;
 
@@ -117,7 +118,6 @@ export const RoomPanel = ({ t, project, updProj, updZone, addZone, deleteZone, a
             const hasHz = !!m.Taps;
             const hasLz = m.ProgramPower > 0;
             const activeMode = (!hasHz) ? 'low-z' : (hasLz ? s.mode : 'high-z');
-            const activeTap = activeMode === 'low-z' ? m.ProgramPower : s.tap;
 
             return h('div', { className: 'settings-group', style: { border: '2px solid var(--accent-color)', padding: '12px', borderRadius: '12px', marginBottom: '20px' } },
                 h('h3', { style: { color: 'var(--accent-color)', display: 'flex', alignItems: 'center', gap: '8px' } }, Icon('speaker'), t('room.selectedSpeaker')),
@@ -137,7 +137,7 @@ export const RoomPanel = ({ t, project, updProj, updZone, addZone, deleteZone, a
                 h('div', { className: 'input-field' }, h('label', null, activeMode === 'low-z' ? t('room.ampPower') : t('room.tap')), 
                     activeMode === 'low-z' ? h('input', {
                         type: 'number',
-                        value: (s.lowZPower === null || s.lowZPower === undefined) ? (m.ProgramPower || '') : s.lowZPower,
+                        value: getLowZPower(s, m) ?? '',
                         onChange: e => {
                             const val = e.target.value === '' ? null : parseFloat(e.target.value);
                             updProj({ speakers: project.speakers.map(x => x.id === s.id ? { ...x, lowZPower: val } : x) });

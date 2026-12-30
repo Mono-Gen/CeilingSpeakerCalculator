@@ -41,6 +41,8 @@ $$Attenuation(dB) = \max\left(-30, \ -6.0 \times \left(\frac{\theta_H}{\alpha_H/
 - **$\theta_H$ / $\theta_V$**: The off-axis angles relative to the speaker's local horizontal and vertical axes.
 - **$\alpha_H$ / $\alpha_V$**: The nominal horizontal and vertical coverage angles.
 
+For box subwoofers, the stored horizontal, vertical and per-frequency coverage angles are not used; all are treated as 180° (with the Section 8 correction when DI is present). Stored values are not changed.
+
 > [!TIP]
 > **📢 Acoustic Guide for Beginners: High Frequencies Disappear as You Move Off-Axis**
 > - Ceiling speakers are loudest directly underneath them. As you move outward, high-pitched sounds (the range responsible for speech clarity) weaken first.

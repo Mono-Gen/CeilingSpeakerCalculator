@@ -7,6 +7,7 @@ import Canvas from './components/Canvas.jsx';
 import * as Backend from '../wailsjs/go/main/App.js';
 import { parseSpeakersCSV } from './utils/csvParser.js';
 import { saveSpeakers, upsertSpeakers, renameInLibrary, removeFromLibrary, renamePlacedModel, resolveProjectLibrary } from './utils/speakerLibrary.js';
+import { getSpeakerPower } from './utils/speakerPower.js';
 import { fitHeatmapStep, DRAW_BUDGET, PRINT_BUDGET } from './utils/heatmapGrid.js';
 import { isAbsoluteRef, rebaseBlueprint, followSave } from './utils/blueprintPath.js';
 import { validateAndSanitizeProject } from './utils/projectSanitizer.js';
@@ -720,16 +721,14 @@ export const App = () => {
                 )),
                 h('tbody', null, Object.values(project.speakers.reduce((acc, s) => {
                     const m = project.library.find(l => l.Model === s.model);
-                    const lowZVal = s.lowZPower !== null && s.lowZPower !== undefined ? s.lowZPower : (m ? m.ProgramPower : 0);
-                    const key = s.mode === 'low-z' 
-                        ? `${s.model}-low-z-${lowZVal}`
-                        : `${s.model}-high-z-${s.tap}`;
+                    const { isLowZ, power } = getSpeakerPower(s, m);
+                    const key = `${s.model}-${isLowZ ? 'low-z' : 'high-z'}-${power}`;
                     if (!acc[key]) {
                         acc[key] = { 
                             model: s.model, 
                             qty: 0, 
                             sens: m ? (m.Sensitivity || 0) : 0, 
-                            tap: s.mode === 'low-z' ? `Low-Z (${lowZVal}W)` : `${s.tap}W` 
+                            tap: isLowZ ? `Low-Z (${power}W)` : `${power}W`
                         };
                     }
                     acc[key].qty++; return acc;
