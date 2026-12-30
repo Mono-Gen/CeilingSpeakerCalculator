@@ -58,8 +58,8 @@ Arrange equipment on the canvas and define the boundaries of your simulation.
 *   **Delete**: Select a speaker and press the **[Delete]** or **[Backspace]** key on your keyboard, or click the **[Delete Speaker]** button in the left panel.
 *   **Edit and Rename Library Entry**: Click **[Manage]** in the library on the left panel, then the gear icon next to the speaker, to modify its specs. If you rename the "Model Name" and save, the new file is saved first and the old one is then deleted; speakers already placed in the open project follow the new name. A name already used by another speaker is refused.
 *   **Guide Lines on the Canvas**:
-    *   **Yellow Solid Circle (Ceiling Speakers)**: Represents the **coverage area** of the speaker. It marks the boundary where the Sound Pressure Level (SPL) drops by **-6dB** relative to directly beneath the speaker. For ideal coverage, arrange them so that these circles overlap. The parts of a circle outside the walls are cut off. No circle is shown for subwoofers or speakers that are OFF.
-    *   **Dashed Lines and Yellow Handle (Box Speakers)**: Shown when the speaker is selected. The yellow dashed line is the **pointing direction (center axis)**, and the yellow handle at its end is the **aiming target**. Drag the target to change the direction and downward tilt. The faint white dashed lines on both sides mark the **edges of the horizontal coverage angle (-6dB)**.
+    *   **Yellow Solid Circle (Ceiling Speakers)**: Represents the **coverage area** of the speaker. It marks the boundary where the Sound Pressure Level (SPL) drops by **-6dB** relative to directly beneath the speaker. For ideal coverage, arrange them so that these circles overlap. The circle is only a guide: parts outside the walls are cut off, but it does not show sound blocked by walls. Check the heatmap to see where sound reaches. No circle is shown for subwoofers or speakers that are OFF.
+    *   **Dashed Lines and Yellow Handle (Box Speakers)**: Shown when the speaker is selected. The yellow dashed line is the **pointing direction (center axis)**, and the yellow handle at its end is the **aiming target**. Drag the target to change the direction and downward tilt. The faint white dashed lines on both sides are a **guide to the horizontal coverage angle**.
 
 ### 3-2. Managing Zones (Rooms/Areas)
 Define the room boundaries for the acoustic simulation.
@@ -128,8 +128,8 @@ If you are registering a new speaker or editing an existing one, input specifica
 
 **Entering coverage angles (depends on the form factor)**
 *   **Box speakers (Surface/Box Speaker)**: Enter both **Horizontal (H)** and **Vertical (V)**.
-*   **Ceiling speakers**: Enter **Broadband (Avg.)** (e.g., `120` °). **4kHz (Strict)** is filled in automatically as 0.75 times the broadband value. If the catalog gives a 4kHz value, you can type it instead.
-*   **Subwoofers**: The coverage angle is fixed to 180° (there is no input field).
+*   **Ceiling speakers**: Enter **Broadband (Avg.)** (e.g., `120` °). **4kHz (Strict / Auto)** is filled in with 0.75 times the broadband value (rounded to a whole number). If the catalog gives a 4kHz value, you can type it instead (the label changes to "Manual").
+*   **Subwoofers**: There is no coverage angle input field. Ceiling types are calculated at 180°.
 
 > [!TIP]
 > **🔌 Low-Z (Low Impedance) vs. High-Z (High Impedance)**
@@ -147,7 +147,7 @@ If you are registering a new speaker or editing an existing one, input specifica
 ## 5. Understanding Simulation Results
 Click the listener probe (yellow triangle marker) on the canvas to see metrics in the "Listener Point" panel:
 
-When a value cannot be calculated, for example because no sound reaches the probe, each item shows **"N/A"** (SPL and SNR show "N/A dB"). This happens when there are no speakers, all are OFF, or walls block them.
+When no sound reaches the probe, every item shows **"N/A"** (SPL and SNR show "N/A dB"). This happens, for example, when there are no speakers, all are OFF, or walls block them. Response and Range can also show "N/A" on their own when they cannot be calculated.
 
 ### ① SPL (Sound Pressure Level) - Volume
 *   **65 to 75 dB**: Ideal for background music (BGM) in retail shops or cafes.
@@ -173,11 +173,11 @@ Measures if high frequencies (essential for understanding words/consonants like 
 > 2.  Use a **staggered layout** (triangular layout pattern) to fill in gaps.
 > 3.  Slightly lower the mounting height of the speakers.
 
-### ④ Response (±3dB) / Range (-10dB)
+### ④ Response / Range
 A guide to how high and low a sound the speakers reaching the probe can produce.
-*   **Response (±3dB)**: The frequency range that is reproduced cleanly.
-*   **Range (-10dB)**: A wider range that is still reproduced, but weaker.
-*   Both are based on catalog values. Where high sounds are weakened, the upper limit goes down.
+*   **Response**: The frequency range that is reproduced cleanly (±3dB).
+*   **Range**: A wider range that is still reproduced, but weaker (-10dB).
+*   Both are based on the values registered for the model (standard values are used if a model has none). Where high sounds are weakened, the upper limit goes down.
 
 ---
 
@@ -198,7 +198,7 @@ Use the "SPL Range" and "SNR Range" input fields on the left panel to customize 
 ---
 
 ## 7. Saving and Printing Reports
-*   **Save**: Saves your design (room layouts and speaker configurations) as a **.json file** to your computer. The file does not contain the blueprint image itself, only a reference to the image file. You can also press **`Ctrl + S`** (`Cmd + S` on macOS); it does not work while the cursor is in an input field.
+*   **Save**: Saves your design (room layouts and speaker configurations) as a **.json file** to your computer. The button reads **[Save...]** at first and **[Save]** once the file location is set. For a blueprint you selected, the file does not contain the image itself, only a reference to the image file (an older file with the image embedded keeps it). You can also press **`Ctrl + S`** (`Cmd + S` on macOS); it does not work while you are using an input field or a drop-down list.
 *   **Save As...**: Saves to another file. If you choose a different folder, the blueprint image is copied there too. If the image cannot be copied, the project is still saved and a message tells you.
 *   **Speaker specs in a project**: A project file contains the specs of the speakers it uses. If your library has a speaker with the same name but different specs, the project keeps using its own specs, so results match those at the time of saving. Your library is not changed, and a message lists the affected models.
 *   **Load**: Open a saved .json file to resume your project (automatically sanitizes and fills in default values if the file is corrupted or missing essential fields).
