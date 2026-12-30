@@ -51,10 +51,10 @@ go test -v ./...
 ```
 
 ### Run Frontend Tests
-Run the acoustic-engine, project-sanitizer, palette, auto-layout, undo-history, speaker-library, blueprint-path, heatmap-grid, color-variable and translation unit tests (Node's built-in test runner, no extra dependencies):
+Run all frontend unit tests under `src` (Node's built-in test runner, no extra dependencies):
 ```bash
 cd frontend
-node --test src/acoustics.test.js src/utils/projectSanitizer.test.js src/utils/palette.test.js src/utils/autoLayout.test.js src/utils/history.test.js src/utils/speakerLibrary.test.js src/utils/blueprintPath.test.js src/utils/heatmapGrid.test.js src/utils/colorTokens.test.js src/utils/i18n.test.js
+npm test
 ```
 
 ### Compile Production Binary
