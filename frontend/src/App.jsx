@@ -745,7 +745,7 @@ export const App = () => {
         
         // Desktop Layout Header
         h('header', { className: 'app-header no-print' },
-            h('h1', null, h('span', { className: 'app-title' }, 'CeilingSpeakerCalculator'), h('span', { className: 'version-badge' }, 'v1.1.0 Desktop'),
+            h('h1', null, h('span', { className: 'app-title' }, 'CeilingSpeakerCalculator'), h('span', { className: 'version-badge' }, 'v1.1.1 Desktop'),
                 dirty && h('span', { className: 'unsaved-badge', title: t('app.unsavedTitle') }, t('app.unsaved'))),
             h('div', { className: 'header-actions' },
                 h('div', { className: 'interaction-toggle' },
