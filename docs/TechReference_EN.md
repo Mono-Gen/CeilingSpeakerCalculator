@@ -90,11 +90,11 @@ Even if both 1kHz and 4kHz are strong, this method correctly detects a "muffled"
 
 > [!NOTE]
 > **⚠️ Physical Limitations of the Fidelity Index**
-> The Fidelity index in this tool is a simplified metric based solely on frequency response flatness (the difference between 1kHz and 4kHz). While it serves as a proxy for the standard **STI (Speech Transmission Index)**, it does not account for:
+> The Fidelity index in this tool is a simplified metric based solely on frequency response flatness (the differences of 2kHz and 4kHz from 1kHz). While it serves as a proxy for the standard **STI (Speech Transmission Index)**, it does not account for:
 > *   **Room Reverberation (RT60)**: In environments with high echoes (long decay times), speech may be hard to understand even if the Fidelity displays "Good" or "Full".
 > *   **Low-Frequency Noise Masking**: Excessive low-frequency ambient noise (e.g., HVAC hum, fans) degrades intelligibility, but this masking effect is not computed.
 
-| Evaluation | rollOff (1kHz − 4kHz difference) | Auditory Quality Impression |
+| Evaluation | rollOff (larger of 1kHz − 2kHz and 1kHz − 4kHz) | Auditory Quality Impression |
 |---|---|---|
 | **Full** | 0 to 3 dB | Extremely clear sound matching catalog specs. Speech and music sound natural. |
 | **Good** | 3 to 6 dB | Sufficiently clear. Excellent for speech intelligibility. |

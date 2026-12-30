@@ -21,7 +21,7 @@ When you start the application, begin by setting up the basic parameters for the
     *   **Normal Conversation / Quiet Restaurant**: 50 to 55 dB
     *   **Busy Cafe / Retail Store**: 60 to 65 dB
     *   **Noisy Station / Factory / Large Store**: 70 dB or higher
-*   **Ear Level (cm)**: The height of the listener's ears from the floor.
+*   **Ear Level (cm)**: The height of the listener's ears from the floor. Set it for each zone (room) under "Zone Properties" in the left panel (shown when no speaker is selected).
     *   **Mainly Seated (Offices, Cafes)**: 120 cm
     *   **Mainly Standing (Hallways, Exhibition Halls)**: 150 cm
 
@@ -49,12 +49,17 @@ Arrange equipment on the canvas and define the boundaries of your simulation.
 ### 3-1. Speaker Layout, Movement, and Deletion
 *   **Place**: Drag and drop any speaker model from the left **"Speaker Library"** panel onto the canvas.
 *   **Move**: Click on a placed speaker to select it (a yellow box will appear) and drag it to the desired position.
-*   **Adjust**: Select a speaker to edit its "Mounting Height (cm)", "Tap Wattage", or "ON/OFF" status individually in the left panel. Leave "Mounting Height (cm)" blank to follow the zone's "Ceiling Height (cm)". To set an individual height, enter a value below the ceiling height. The app keeps that value and uses the ceiling height if the ceiling is later lowered below it.
+*   **Adjust**: Select a speaker to change its own settings under "Selected Speaker" in the left panel.
+    *   **Connection Mode**: Choose **High-Z** or **Low-Z**. You cannot switch if the model supports only one of them.
+    *   **Tap (W)**: In High-Z, choose the wattage.
+    *   **Amplifier Output Power (W)**: In Low-Z, enter the wattage sent by the amplifier. It starts at the model's "Program (W)" value.
+    *   **Mounting Height (cm)**: Leave it blank to follow the zone's "Ceiling Height (cm)". To set an individual height, enter a value below the ceiling height. The app keeps that value and uses the ceiling height if the ceiling is later lowered below it.
+    *   **Speaker Status**: Switch **ON / OFF**. A speaker that is OFF is not included in the calculation.
 *   **Delete**: Select a speaker and press the **[Delete]** or **[Backspace]** key on your keyboard, or click the **[Delete Speaker]** button in the left panel.
-*   **Edit and Rename Library Entry**: Click **[Manage]** in the library on the left panel, then the gear icon next to the speaker, to modify its specs. If you rename the "Model" and save, the new file is saved first and the old one is then deleted; speakers already placed in the open project follow the new name. A name already used by another speaker is refused.
-*   **Yellow Guide Lines on the Canvas**:
-    *   **Yellow Solid Circle (Ceiling Speakers)**: Represents the **coverage area** of the speaker. It marks the boundary where the Sound Pressure Level (SPL) drops by **-6dB** relative to directly beneath the speaker. For ideal coverage, arrange them so that these circles overlap.
-    *   **Yellow Dashed Line and Handle (Box Speakers)**: The dashed line represents the speaker's **pointing direction (center axis)**, and the yellow handle at the end represents the **aiming target**. Drag the target to adjust the speaker's orientation and downward tilt angle.
+*   **Edit and Rename Library Entry**: Click **[Manage]** in the library on the left panel, then the gear icon next to the speaker, to modify its specs. If you rename the "Model Name" and save, the new file is saved first and the old one is then deleted; speakers already placed in the open project follow the new name. A name already used by another speaker is refused.
+*   **Guide Lines on the Canvas**:
+    *   **Yellow Solid Circle (Ceiling Speakers)**: Represents the **coverage area** of the speaker. It marks the boundary where the Sound Pressure Level (SPL) drops by **-6dB** relative to directly beneath the speaker. For ideal coverage, arrange them so that these circles overlap. The parts of a circle outside the walls are cut off. No circle is shown for subwoofers or speakers that are OFF.
+    *   **Dashed Lines and Yellow Handle (Box Speakers)**: Shown when the speaker is selected. The yellow dashed line is the **pointing direction (center axis)**, and the yellow handle at its end is the **aiming target**. Drag the target to change the direction and downward tilt. The faint white dashed lines on both sides mark the **edges of the horizontal coverage angle (-6dB)**.
 
 ### 3-2. Managing Zones (Rooms/Areas)
 Define the room boundaries for the acoustic simulation.
@@ -62,8 +67,8 @@ Define the room boundaries for the acoustic simulation.
 *   **Properties**: Select a zone name to edit its ceiling height and listener ear level in the left panel.
 *   **Reshape**: Drag the corners (light blue circles) of the selected zone to stretch it or change it from a rectangle to a trapezoid.
 *   **Add Vertices (For L-shaped or Complex Rooms)**: Click anywhere on the boundary line of the selected zone to create a new corner point. Drag it to shape L-shaped or indented walls.
-*   **Delete Vertices**: Select a corner point (turns yellow) and press the **[Delete]** or **[Backspace]** key.
-*   **Delete**: Select a zone and click **[Delete Zone]** in the left panel (note: all speakers inside that zone will also be deleted).
+*   **Delete Vertices**: Select a corner point (turns yellow) and press the **[Delete]** or **[Backspace]** key. A zone cannot have fewer than 3 corner points.
+*   **Delete**: Select a zone and click **[Delete Zone]** in the left panel (note: all speakers inside that zone will also be deleted). The last remaining zone cannot be deleted.
 
 > [!NOTE]
 > **🔊 Acoustic Shadowing & Zone Boundary Limitations**
@@ -117,9 +122,14 @@ If you are registering a new speaker or editing an existing one, input specifica
 | **Sensitivity** | Sensitivity (1W/1m), Output SPL | The loudness of the speaker at 1m with 1 Watt of power (e.g., `89` dB). |
 | **Taps** | Taps, Power Taps (70V/100V) | Wattage settings for high-impedance. Separate multiple values with commas (e.g., `30, 15, 7.5`). |
 | **Program** | Continuous Program, Program Power | The maximum wattage when using the speaker in low-impedance (e.g., 8Ω). |
-| **Coverage Angles** | Nominal Coverage, Beamwidth (Avg.) | The angle at which sound disperses. Input horizontal (H) angles for box speakers. |
+| **Coverage Angles** | Nominal Coverage, Beamwidth (Avg.) | The angle at which sound disperses. What you enter depends on the form factor (see below). |
 | **Response Min/Max** | Frequency Response (±3dB) | The range of pitches the speaker reproduces cleanly (e.g., `80` Hz to `16000` Hz). |
 | **Range Min/Max** | Frequency Range (-10dB) | The absolute limits of the speaker's playback range (e.g., `60` Hz to `20000` Hz). |
+
+**Entering coverage angles (depends on the form factor)**
+*   **Box speakers (Surface/Box Speaker)**: Enter both **Horizontal (H)** and **Vertical (V)**.
+*   **Ceiling speakers**: Enter **Broadband (Avg.)** (e.g., `120` °). **4kHz (Strict)** is filled in automatically as 0.75 times the broadband value. If the catalog gives a 4kHz value, you can type it instead.
+*   **Subwoofers**: The coverage angle is fixed to 180° (there is no input field).
 
 > [!TIP]
 > **🔌 Low-Z (Low Impedance) vs. High-Z (High Impedance)**
@@ -136,6 +146,8 @@ If you are registering a new speaker or editing an existing one, input specifica
 
 ## 5. Understanding Simulation Results
 Click the listener probe (yellow triangle marker) on the canvas to see metrics in the "Listener Point" panel:
+
+When a value cannot be calculated, for example because no sound reaches the probe, each item shows **"N/A"** (SPL and SNR show "N/A dB"). This happens when there are no speakers, all are OFF, or walls block them.
 
 ### ① SPL (Sound Pressure Level) - Volume
 *   **65 to 75 dB**: Ideal for background music (BGM) in retail shops or cafes.
@@ -161,9 +173,21 @@ Measures if high frequencies (essential for understanding words/consonants like 
 > 2.  Use a **staggered layout** (triangular layout pattern) to fill in gaps.
 > 3.  Slightly lower the mounting height of the speakers.
 
+### ④ Response (±3dB) / Range (-10dB)
+A guide to how high and low a sound the speakers reaching the probe can produce.
+*   **Response (±3dB)**: The frequency range that is reproduced cleanly.
+*   **Range (-10dB)**: A wider range that is still reproduced, but weaker.
+*   Both are based on catalog values. Where high sounds are weakened, the upper limit goes down.
+
 ---
 
 ## 6. Adjusting the Color Map (Heatmap Range)
+Under "Simulation Settings" in the left panel you can change what the drawing shows.
+*   **Target Frequency**: Which pitch to calculate (Broadband (Avg), 1 kHz, 2 kHz, 4 kHz (Strict)). It applies to the heatmap, the yellow circles of ceiling speakers and Auto Layout. The numbers in the Listener Point panel do not change.
+*   **Display Mode**: Whether the heatmap colors show **SPL** (loudness) or **SNR** (margin over noise).
+*   **Show Heatmap**: Turns the colors **ON / OFF**.
+*   **Grid Resolution (cm)**: Moving the slider left makes the cells finer and the screen slower (10 to 100 cm). Corner points of rooms also snap to this spacing when you move them.
+
 Use the "SPL Range" and "SNR Range" input fields on the left panel to customize the color map:
 
 *   **Map is entirely Red**: The speakers are too loud, or the Range settings are too low. Increase the **Max** value (e.g., to 100 dB).
@@ -174,7 +198,7 @@ Use the "SPL Range" and "SNR Range" input fields on the left panel to customize 
 ---
 
 ## 7. Saving and Printing Reports
-*   **Save**: Saves your design (room layouts, speaker configurations, and blueprint data) as a **.json file** to your computer.
+*   **Save**: Saves your design (room layouts and speaker configurations) as a **.json file** to your computer. The file does not contain the blueprint image itself, only a reference to the image file. You can also press **`Ctrl + S`** (`Cmd + S` on macOS); it does not work while the cursor is in an input field.
 *   **Save As...**: Saves to another file. If you choose a different folder, the blueprint image is copied there too. If the image cannot be copied, the project is still saved and a message tells you.
 *   **Speaker specs in a project**: A project file contains the specs of the speakers it uses. If your library has a speaker with the same name but different specs, the project keeps using its own specs, so results match those at the time of saving. Your library is not changed, and a message lists the affected models.
 *   **Load**: Open a saved .json file to resume your project (automatically sanitizes and fills in default values if the file is corrupted or missing essential fields).
